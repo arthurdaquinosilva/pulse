@@ -32,7 +32,7 @@ var topics = []topic{
 		linuxSource: "/proc/stat (the cpuN lines)",
 		body: []string{
 			"A timer interrupt fires on each core many times a second. On every tick the kernel charges that tick to whatever the core was doing: running user code (user), running kernel code on someone's behalf (system: syscalls, page faults, interrupts, drivers), running low-priority niced user code (nice), or nothing at all (idle).",
-			"Utilisation is Δbusy ÷ Δtotal between two readings. In the bars, green is user time and red is system time. A lot of red means the workload spends its time crossing into the kernel: heavy I/O, many small syscalls, or memory pressure triggering page faults.",
+			"Utilisation is Δbusy ÷ Δtotal between two readings. pulse shows user time (green) and system time (red) separately, in the CPU card and in each process's details. A high system share means the workload spends its time crossing into the kernel: heavy I/O, many small syscalls, or memory pressure triggering page faults.",
 		},
 		linuxBody: []string{
 			"Linux charges every tick of every core to one of ten states: user, nice, system, idle, iowait, irq, softirq, steal, guest and guest_nice. pulse folds them into the four bar colours. Interrupt and soft-interrupt time count as system, because the core was busy, just not with your code. Steal also counts as system: it's time the hypervisor gave your virtual CPU to another VM.",
@@ -265,7 +265,7 @@ var topics = []topic{
 func renderLearn(w int, goos string) string {
 	textW := min(w-4, 100)
 	var b strings.Builder
-	b.WriteString(sTitle.Render("Learn") + sMuted.Render(" · what every number means, and where it comes from in the kernel") + "\n\n")
+	b.WriteString(sMuted.Render("What every number means, and where it comes from in the kernel.") + "\n\n")
 	first := true
 	for _, t := range topics {
 		if t.os != "" && t.os != goos {
@@ -284,7 +284,7 @@ func renderLearn(w int, goos string) string {
 			b.WriteString("\n" + sFaint.Render("  "+strings.Repeat("─", min(textW, 40))) + "\n\n")
 		}
 		first = false
-		b.WriteString(fg(cAccent).Render("▍") + sBold.Render(t.title) + "\n")
+		b.WriteString(fg(cAccent).Render("● ") + sBold.Render(t.title) + "\n")
 		b.WriteString("  " + sMuted.Render("source ") + fg(cCyan).Render(src) + "\n")
 		for _, p := range body {
 			b.WriteString("\n")

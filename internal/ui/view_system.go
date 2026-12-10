@@ -15,40 +15,40 @@ func (m Model) viewSystem(w, h int) string {
 	if w < 100 {
 		leftW = w
 	}
-	rightW := w - leftW
+	rightW := w - leftW - gapX
 
 	topoW := rightW
 	if w < 100 {
 		topoW = w
 	}
-	machine := m.machineLines(leftW - 4)
-	hier := m.hierarchyLines(w - 4)
-	hierH := len(hier) + 2
+	machine := m.machineLines(cardInner(leftW))
+	hier := m.hierarchyLines(cardInner(w))
+	hierH := len(hier) + cardChrome
 
 	// Give spare vertical space to the per-cluster history graphs.
 	graphH := 1
 	if w >= 100 && len(m.info.Clusters) > 0 {
-		base := len(m.topologyLines(topoW-4, 1))
-		spare := h - hierH - 2 - base
+		base := len(m.topologyLines(cardInner(topoW), 1))
+		spare := h - hierH - gapY - cardChrome - base
 		graphH = max(1, min(4, 1+spare/len(m.info.Clusters)))
 	}
-	topo := m.topologyLines(topoW-4, graphH)
+	topo := m.topologyLines(cardInner(topoW), graphH)
 	var top string
 	var topH int
 	if w < 100 {
-		mh, th := len(machine)+2, len(topo)+2
-		top = panel("Machine", "", machine, w, mh, false) + "\n" + panel("CPU topology", "", topo, w, th, false)
-		topH = mh + th
+		mh, th := len(machine)+cardChrome, len(topo)+cardChrome
+		top = stackV(panel("Machine", "", machine, w, mh, false), panel("CPU topology", "", topo, w, th, false))
+		topH = mh + gapY + th
 	} else {
-		topH = max(len(machine), len(topo)) + 2
-		if topH+hierH > h {
-			topH = max(8, h-hierH)
+		topH = max(len(machine), len(topo)) + cardChrome
+		if topH+gapY+hierH > h {
+			topH = max(8, h-gapY-hierH)
 		}
-		top = hjoin("", panel("Machine", "", machine, leftW, topH, false),
+		top = row(panel("Machine", "", machine, leftW, topH, false),
 			panel("CPU topology", sMuted.Render("live load per core"), topo, rightW, topH, false))
 	}
-	if rem := h - topH; rem >= 6 {
-		top += "\n" + panel("Memory hierarchy", sMuted.Render("typical latencies · not measured"), hier, w, min(hierH, rem), false)
+	if rem := h - topH - gapY; rem >= cardChrome+3 {
+		top = stackV(top, panel("Memory hierarchy", sMuted.Render("typical latencies · not measured"), hier, w, min(hierH, rem), false))
 	}
 	return top
 }
@@ -144,11 +144,13 @@ func isaNote(arch string) string {
 // coreChip renders one core as a coloured tile whose background reflects
 // its current load.
 func coreChip(cpu int, busy float64) string {
-	txt := fmt.Sprintf(" %2d %3.0f%% ", cpu, busy*100)
+	tile := lipgloss.NewStyle().Background(cTile)
+	pc := severity(busy)
 	if busy < 0.05 {
-		return lipgloss.NewStyle().Background(cFaint).Foreground(cMuted).Render(txt)
+		pc = cMuted
 	}
-	return lipgloss.NewStyle().Background(severity(busy)).Foreground(cDarkFg).Bold(true).Render(txt)
+	return tile.Foreground(cMuted).Render(fmt.Sprintf(" %2d ", cpu)) +
+		tile.Foreground(pc).Render(fmt.Sprintf("%3.0f%% ", busy*100))
 }
 
 func (m Model) topologyLines(inner, graphH int) []string {
@@ -158,8 +160,8 @@ func (m Model) topologyLines(inner, graphH int) []string {
 		if m.snap != nil && ci < len(m.snap.CPU.Clusters) {
 			avg = m.snap.CPU.Clusters[ci].Busy()
 		}
-		head := fg(clusterColor(ci)).Bold(true).Render("◆ "+c.Name) +
-			sMuted.Render(fmt.Sprintf(" · %d cores · ", len(c.CPUs))) + fg(severity(avg)).Render(format.Percent(avg*100))
+		head := fg(clusterColor(ci)).Render("● ") + sBold.Render(c.Name) +
+			sMuted.Render(fmt.Sprintf("   %d cores   ", len(c.CPUs))) + sSubtle.Render(format.Percent(avg*100))
 		lines = append(lines, head)
 
 		var caches []string
@@ -178,7 +180,7 @@ func (m Model) topologyLines(inner, graphH int) []string {
 			caches = append(caches, sMuted.Render("L3 ")+sText.Render(format.Bytes(c.L3)))
 		}
 		if len(caches) > 0 {
-			lines = append(lines, "  "+strings.Join(caches, sMuted.Render(" · ")))
+			lines = append(lines, "  "+strings.Join(caches, sFaint.Render("  ·  ")))
 		} else {
 			lines = append(lines, "  "+sFaint.Render("cache sizes not reported (common in VMs)"))
 		}
@@ -193,16 +195,16 @@ func (m Model) topologyLines(inner, graphH int) []string {
 				busy = m.snap.CPU.Cores[cpu].Busy()
 			}
 			chip := coreChip(cpu, busy)
-			if rw+width(chip)+1 > inner {
+			if rw+width(chip)+2 > inner {
 				lines = append(lines, row.String())
 				row.Reset()
 				row.WriteString("  ")
 				rw = 2
 			}
-			row.WriteString(chip + " ")
-			rw += width(chip) + 1
+			row.WriteString(chip + "  ")
+			rw += width(chip) + 2
 		}
-		lines = append(lines, row.String())
+		lines = append(lines, row.String(), "")
 
 		if ci < len(m.clusterHist) {
 			for _, g := range graph(m.clusterHist[ci].last(inner-2), inner-2, graphH, solid(clusterColor(ci))) {
@@ -257,13 +259,13 @@ func (m Model) hierarchyLines(inner int) []string {
 	const nameW, sizeW, latW, humanW = 16, 10, 9, 13
 	barW := max(10, inner-nameW-sizeW-latW-humanW-4-34)
 	lo, hi := math.Log10(0.2), math.Log10(1e5) // 0.2 ns … 100 µs
-	header := sHeader.Render(fit("LEVEL", nameW)+fitLeft("SIZE", sizeW)+fitLeft("LATENCY", latW)+"  "+
-		fit("", barW)+"  "+fitLeft("IF 1 CYCLE=1s", humanW)) + "  " + sHeader.Render("NOTE")
+	header := sMuted.Render(fit("LEVEL", nameW)+fitLeft("SIZE", sizeW)+fitLeft("LATENCY", latW)+"  "+
+		fit("", barW)+"  "+fitLeft("IF 1 CYCLE=1s", humanW)) + "  " + sMuted.Render("NOTE")
 	palette := []lipgloss.Color{cGreen, cTeal, cBlue, cYellow, cOrange}
 	if l3 > 0 {
 		palette = []lipgloss.Color{cGreen, cTeal, cBlue, cPurple, cYellow, cOrange}
 	}
-	lines := []string{header}
+	lines := []string{header, ""}
 	for i, lv := range levels {
 		ns := lv.latencyNS
 		frac := (math.Log10(ns) - lo) / (hi - lo)

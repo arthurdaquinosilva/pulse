@@ -293,7 +293,7 @@ var allColumns = []column{
 	{colOwner, "USER", 10, false, 3, sortUser},
 	{colState, "S", 1, false, 4, noSort},
 	{colCPU, "CPU%", 6, true, 0, sortCPU},
-	{colCPUBar, "", 8, false, 7, noSort},
+	{colCPUBar, "", 10, false, 7, noSort},
 	{colMem, "MEM", 6, true, 0, sortMem},
 	{colMemPct, "MEM%", 5, true, 8, sortMem},
 	{colThreads, "THR", 4, true, 5, sortThreads},
@@ -305,7 +305,10 @@ var allColumns = []column{
 	{colCommand, "COMMAND", 0, false, 0, sortName},
 }
 
-var compactColumns = []colID{colPID, colOwner, colState, colCPU, colCPUBar, colMem, colThreads, colPower, colTime, colCommand}
+var compactColumns = []colID{colPID, colOwner, colCPU, colCPUBar, colMem, colPower, colCommand}
+
+// colGap is the whitespace between table columns.
+const colGap = 2
 
 const minCommandWidth = 24
 
@@ -326,7 +329,7 @@ func fitColumns(ids []colID, w int) []column {
 			if c.id == colCommand {
 				n += minCommandWidth
 			} else {
-				n += c.w + 1
+				n += c.w + colGap
 			}
 		}
 		return n
@@ -349,7 +352,7 @@ func fitColumns(ids []colID, w int) []column {
 	used := 0
 	for _, c := range cols {
 		if c.id != colCommand {
-			used += c.w + 1
+			used += c.w + colGap
 		}
 	}
 	for i := range cols {
@@ -366,7 +369,7 @@ func renderTableHeader(cols []column, t *procTable) string {
 	var b strings.Builder
 	for i, c := range cols {
 		if i > 0 {
-			b.WriteByte(' ')
+			b.WriteString(strings.Repeat(" ", colGap))
 		}
 		title := c.title
 		active := c.sort == t.sort && c.sort != noSort &&
@@ -385,24 +388,32 @@ func renderTableHeader(cols []column, t *procTable) string {
 			cell = fit(title, c.w)
 		}
 		if active {
-			b.WriteString(sKey.Render(cell))
+			b.WriteString(fg(cAccent).Render(cell))
 		} else {
-			b.WriteString(sHeader.Render(cell))
+			b.WriteString(sMuted.Render(cell))
 		}
 	}
 	return b.String()
 }
 
-func renderRow(r tableRow, cols []column, selected bool, rowW int) string {
+func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool) string {
+	gap := strings.Repeat(" ", colGap)
 	if selected {
 		var b strings.Builder
 		for i, c := range cols {
 			if i > 0 {
-				b.WriteByte(' ')
+				b.WriteString(gap)
 			}
 			txt, _ := cellText(r, c)
-			if c.id == colCPUBar {
+			switch c.id {
+			case colCPUBar:
 				txt = plainBar(r.p.CPU/100, c.w)
+			case colCommand:
+				name, args := commandParts(r.p)
+				txt = r.prefix + name
+				if !compact && args != "" {
+					txt += "  " + args
+				}
 			}
 			if c.right {
 				b.WriteString(fitLeft(txt, c.w))
@@ -417,17 +428,17 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int) string {
 	var b strings.Builder
 	for i, c := range cols {
 		if i > 0 {
-			b.WriteByte(' ')
+			b.WriteString(gap)
 		}
 		switch c.id {
 		case colCPUBar:
 			if r.p.Restricted {
 				b.WriteString(strings.Repeat(" ", c.w))
 			} else {
-				b.WriteString(bar(r.p.CPU/100, c.w, cpuSeverity(r.p.CPU)))
+				b.WriteString(bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU)))
 			}
 		case colCommand:
-			b.WriteString(fit(styledCommand(r), c.w))
+			b.WriteString(fit(styledCommand(r, compact), c.w))
 		default:
 			txt, col := cellText(r, c)
 			if c.right {
@@ -441,9 +452,20 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int) string {
 	return b.String()
 }
 
+// cpuBarColor keeps bars calm (accent) until a process uses most of a core.
+func cpuBarColor(pct float64) lipgloss.Color {
+	switch {
+	case pct >= 90:
+		return cOrange
+	case pct >= 40:
+		return cYellow
+	}
+	return cAccent
+}
+
 func plainBar(frac float64, w int) string {
 	n := int(clampF(frac, 0, 1)*float64(w) + 0.5)
-	return strings.Repeat("█", n) + strings.Repeat(" ", w-n)
+	return strings.Repeat(barFull, n) + strings.Repeat(" ", w-n)
 }
 
 const dash = "—"
@@ -452,13 +474,9 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 	p := r.p
 	switch c.id {
 	case colPID:
-		return strconv.Itoa(p.PID), cSubtle
+		return strconv.Itoa(p.PID), cMuted
 	case colOwner:
-		col := cMuted
-		if p.User == "root" {
-			col = cOrange
-		}
-		return format.Truncate(p.User, c.w), col
+		return format.Truncate(p.User, c.w), cMuted
 	case colState:
 		return string(p.State), stateColor(p.State)
 	case colCPU:
@@ -480,7 +498,7 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 		if p.Threads == 0 {
 			return dash, cFaint
 		}
-		return strconv.Itoa(p.Threads), cSubtle
+		return strconv.Itoa(p.Threads), cMuted
 	case colIPC:
 		if p.IPC <= 0 {
 			return "", cFaint
@@ -495,7 +513,7 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 			return dash, cFaint
 		}
 		if p.PowerW < 0.005 {
-			return "0", cFaint
+			return "·", cFaint
 		}
 		return fmt.Sprintf("%.2fW", p.PowerW), powerColor(p.PowerW)
 	case colTime:
@@ -514,32 +532,50 @@ func ioCell(v float64, known bool) (string, lipgloss.Color) {
 		return dash, cFaint
 	}
 	if v < 1 {
-		return "0", cFaint
+		return "·", cFaint
 	}
-	col := cText
+	col := cSubtle
 	if v >= 50<<20 {
 		col = cOrange
-	} else if v >= 1<<20 {
+	} else if v >= 5<<20 {
 		col = cYellow
 	}
 	return format.RateShort(v), col
 }
 
-func styledCommand(r tableRow) string {
-	p := r.p
-	pre := sFaint.Render(r.prefix)
+// commandParts splits a process's command line into its short name and the
+// arguments, dropping the executable path: "/usr/bin/node --watch x.js"
+// becomes ("node", "--watch x.js").
+func commandParts(p *metrics.Process) (name, args string) {
 	cmd, name := p.Command, p.Name
-	nameStyle := sText
-	if p.State == 'R' {
-		nameStyle = fg(cGreen)
+	if name == "" {
+		name = cmd
 	}
-	if cmd == name || name == "" {
-		return pre + nameStyle.Render(cmd)
+	if cmd == "" || cmd == name {
+		return name, ""
 	}
-	if i := strings.Index(cmd, name); i >= 0 {
-		return pre + sMuted.Render(cmd[:i]) + nameStyle.Render(name) + sMuted.Render(cmd[i+len(name):])
+	if p.Path != "" && strings.HasPrefix(cmd, p.Path) {
+		return name, strings.TrimSpace(cmd[len(p.Path):])
 	}
-	return pre + nameStyle.Render(name) + " " + sMuted.Render(cmd)
+	first, rest, _ := strings.Cut(cmd, " ")
+	switch {
+	case first == name || strings.HasSuffix(first, "/"+name):
+		return name, strings.TrimSpace(rest)
+	case strings.HasPrefix(first, name) && !strings.Contains(first, "/"):
+		// A process that rewrote its own title, e.g. "postgres: walwriter".
+		return cmd, ""
+	}
+	return name, cmd
+}
+
+func styledCommand(r tableRow, compact bool) string {
+	pre := sFaint.Render(r.prefix)
+	name, args := commandParts(r.p)
+	out := pre + sText.Render(name)
+	if !compact && args != "" {
+		out += "  " + sMuted.Render(args)
+	}
+	return out
 }
 
 func stateColor(s byte) lipgloss.Color {
@@ -563,22 +599,20 @@ func ipcColor(ipc float64) lipgloss.Color {
 	switch {
 	case ipc >= 2.5:
 		return cGreen
-	case ipc >= 1.2:
-		return cText
 	case ipc >= 0.6:
-		return cYellow
+		return cSubtle
 	}
-	return cOrange
+	return cYellow
 }
 
 func powerColor(w float64) lipgloss.Color {
 	switch {
 	case w >= 5:
-		return cRed
-	case w >= 1:
 		return cOrange
-	case w >= 0.2:
+	case w >= 1:
 		return cYellow
+	case w >= 0.05:
+		return cSubtle
 	}
-	return cSubtle
+	return cMuted
 }

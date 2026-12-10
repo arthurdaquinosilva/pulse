@@ -13,7 +13,7 @@ var fullColumns = []colID{colPID, colOwner, colState, colCPU, colCPUBar, colMem,
 
 func (m Model) viewProcesses(w, h int) string {
 	t := m.table
-	inner := w - 4
+	inner := cardInner(w)
 
 	onOff := func(label string, on bool, onTxt, offTxt string) string {
 		if on {
@@ -21,26 +21,30 @@ func (m Model) viewProcesses(w, h int) string {
 		}
 		return sMuted.Render(label+" ") + sSubtle.Render(offTxt)
 	}
-	filter := sMuted.Render("filter ") + sFaint.Render("(press /)")
+	filter := sMuted.Render("filter ") + sFaint.Render("press /")
 	if t.filter != "" {
 		filter = sMuted.Render("filter ") + fg(cYellow).Render(t.filter)
 	}
-	sep := sFaint.Render("  │  ")
+	sep := "      "
 	left := filter + sep + onOff("tree", t.tree, "on", "off") + sep + onOff("users", t.onlyMine, "mine", "all")
 
 	right := ""
 	if !m.info.IsRoot {
 		if r := m.snap.Tasks.Restricted; r > 0 {
-			right = fg(cYellow).Render("▲ ") + sMuted.Render(fmt.Sprintf("%d processes owned by other users show limited data — run with sudo for all", r))
+			right = sMuted.Render(fmt.Sprintf("%d processes of other users show limited data · sudo shows all", r))
 		} else if n := m.noIOCount(); n > 0 {
-			right = fg(cYellow).Render("▲ ") + sMuted.Render(fmt.Sprintf("disk I/O of %d processes owned by other users is hidden — run with sudo for all", n))
+			right = sMuted.Render(fmt.Sprintf("disk I/O of %d processes of other users is hidden · sudo shows all", n))
 		}
 	}
 	toolbar := spread(left, right, inner)
 	if width(left)+width(right)+2 > inner {
 		toolbar = left
 	}
-	return m.renderTable("Processes", fullColumns, w, h, toolbar)
+	ts := m.snap.Tasks
+	info := sSubtle.Render(fmt.Sprint(ts.Processes)) + sMuted.Render(" processes") + sFaint.Render("  ·  ") +
+		sSubtle.Render(fmt.Sprint(ts.Threads)) + sMuted.Render(" threads") + sFaint.Render("  ·  ") +
+		fg(cGreen).Render(fmt.Sprint(ts.Running)) + sMuted.Render(" running")
+	return m.renderTable("Processes", info, fullColumns, w, h, toolbar, false)
 }
 
 // -------------------------------------------------------------- detail ---
@@ -53,11 +57,11 @@ func (m Model) viewDetail(w, h int) string {
 		body := []string{"", sMuted.Render(fmt.Sprintf("Process %d has exited.", m.detailPID)), "", sMuted.Render("Press esc to go back.")}
 		return panel("Process", "", body, w, h, true)
 	}
-	inner := w - 4
+	inner := cardInner(w)
 	twoCol := inner >= 110
 	colW := inner
 	if twoCol {
-		colW = (inner - 3) / 2
+		colW = (inner - 6) / 2
 	}
 	labelW := 13
 	valW := colW - labelW
@@ -191,14 +195,14 @@ func (m Model) viewDetail(w, h int) string {
 	for i, v := range hist {
 		scaled[i] = v / peak
 	}
-	graphBlock := []string{sTitle.Render("CPU history") + sMuted.Render(fmt.Sprintf("  scale 0–%.0f%%", peak))}
+	graphBlock := []string{sTitle.Render("CPU history") + sMuted.Render(fmt.Sprintf("   scale 0–%.0f%%", peak)), ""}
 	graphBlock = append(graphBlock, graph(scaled, colW, 4, heat)...)
 	graphBlock = append(graphBlock, "")
 
 	leftCol := append(section("Identity", ident), section("Memory", mem)...)
 	if len(children) > 0 {
 		leftCol = append(leftCol, sTitle.Render("Children")+sMuted.Render(fmt.Sprintf("  %d, busiest first", len(children))))
-		room := h - 2 - len(leftCol)
+		room := cardBody(h) - len(leftCol)
 		if !twoCol {
 			room = 8
 		}
@@ -230,14 +234,14 @@ func (m Model) viewDetail(w, h int) string {
 			if i < len(rightCol) {
 				r = rightCol[i]
 			}
-			body = append(body, fit(l, colW)+sFaint.Render(" │ ")+r)
+			body = append(body, fit(l, colW)+"      "+r)
 		}
 	} else {
 		body = append(append(rightCol[:len(graphBlock):len(graphBlock)], leftCol...), rightCol[len(graphBlock):]...)
 	}
 
 	title := fmt.Sprintf("%s · PID %d", p.Name, p.PID)
-	info := sMuted.Render("live · updates every ") + sText.Render(shortDur(m.interval))
+	info := sMuted.Render("updates every " + shortDur(m.interval))
 	return panel(title, info, body, w, h, true)
 }
 

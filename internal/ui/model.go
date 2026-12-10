@@ -237,7 +237,7 @@ func (m *Model) rebuildTable() {
 }
 
 func (m *Model) resizeLearn() {
-	w, h := m.w-4, m.h-5
+	w, h := cardInner(m.w-2), cardBody(m.h-chromeH)
 	if w < 10 || h < 1 {
 		return
 	}
@@ -527,7 +527,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.table.move(d)
 		}
 	case tea.MouseButtonLeft:
-		if msg.Y == 1 {
+		if msg.Y <= 1 { // header row or the tab underline
 			if t, ok := tabAt(msg.X); ok {
 				m.switchTab(t)
 			}

@@ -69,26 +69,41 @@ func interleave(sep string, blocks []string) []string {
 
 // ------------------------------------------------------------- panels ----
 
-// panel draws a rounded box of exactly w×h cells with a title embedded in
-// the top border and optional right-aligned info.
+// Card geometry. A card is a rounded, faint border with the title embedded
+// in the top edge, one row of top padding and cardPadX columns of padding on
+// each side: whitespace, not lines, separates content.
+const (
+	cardPadX   = 2
+	cardChrome = 3 // top border + padding row + bottom border
+	gapX       = 1 // columns between side-by-side cards
+	gapY       = 1 // rows between stacked cards
+)
+
+// cardInner is the content width of a card w cells wide.
+func cardInner(w int) int { return w - 2 - 2*cardPadX }
+
+// cardBody is the number of content rows of a card h rows tall.
+func cardBody(h int) int { return h - cardChrome }
+
+// panel draws a card of exactly w×h cells.
 func panel(title, info string, body []string, w, h int, focused bool) string {
-	if w < 6 || h < 2 {
+	if w < 8 || h < cardChrome {
 		return ""
 	}
 	bs := sBorder
-	ts := sTitle
 	if focused {
-		bs = fg(cAccent)
+		bs = fg(cBorderHi)
 	}
-	inner := w - 4
+	inner := cardInner(w)
 
-	t := " " + ts.Render(title) + " "
+	t := " " + sTitle.Render(title) + " "
 	i := ""
 	if info != "" {
 		i = " " + info + " "
 	}
+	// ╭─ title ───── info ─╮
 	fill := w - 3 - width(t) - width(i) - 1
-	if fill < 0 {
+	if fill < 1 {
 		i = ""
 		fill = w - 3 - width(t) - 1
 	}
@@ -100,37 +115,74 @@ func panel(title, info string, body []string, w, h int, focused bool) string {
 	b.WriteString(bs.Render("╭─") + t + bs.Render(strings.Repeat("─", fill)) + i + bs.Render("─╮"))
 
 	side := bs.Render("│")
+	pad := strings.Repeat(" ", cardPadX)
 	for row := 0; row < h-2; row++ {
 		line := ""
-		if row < len(body) {
-			line = body[row]
+		if j := row - 1; j >= 0 && j < len(body) {
+			line = body[j]
 		}
-		b.WriteString("\n" + side + " " + fit(line, inner) + " " + side)
+		b.WriteString("\n" + side + pad + fit(line, inner) + pad + side)
 	}
 	b.WriteString("\n" + bs.Render("╰"+strings.Repeat("─", w-2)+"╯"))
 	return b.String()
 }
 
+// stackV joins blocks vertically with gapY blank rows between them.
+func stackV(blocks ...string) string {
+	out := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b != "" {
+			out = append(out, b)
+		}
+	}
+	return strings.Join(out, strings.Repeat("\n", gapY+1))
+}
+
+// row joins cards side by side with gapX columns between them.
+func row(blocks ...string) string {
+	return hjoin(strings.Repeat(" ", gapX), blocks...)
+}
+
+// split divides w into n widths, accounting for the gaps between cards.
+func split(w int, fracs ...float64) []int {
+	avail := w - gapX*(len(fracs)-1)
+	out := make([]int, len(fracs))
+	used := 0
+	for i, f := range fracs {
+		if i == len(fracs)-1 {
+			out[i] = avail - used
+			break
+		}
+		out[i] = int(float64(avail) * f)
+		used += out[i]
+	}
+	return out
+}
+
 // --------------------------------------------------------------- bars ----
 
-var eighths = []string{"", "▏", "▎", "▍", "▌", "▋", "▊", "▉"}
+// Bars are thin lines: a heavy rule for the filled part with a half cell
+// (╸) for precision, on a faint track of the same rule.
+const (
+	barFull = "━"
+	barHalf = "╸"
+)
 
-const trackChar = "─"
-
-// bar renders frac∈[0,1] as a horizontal bar with 1/8-cell precision.
+// bar renders frac∈[0,1] as a thin horizontal bar with half-cell precision.
 func bar(frac float64, w int, c lipgloss.Color) string {
 	if w <= 0 {
 		return ""
 	}
 	frac = clampF(frac, 0, 1)
-	units := int(math.Round(frac * float64(w*8)))
-	full, part := units/8, units%8
-	s := strings.Repeat("█", full) + eighths[part]
+	units := int(math.Round(frac * float64(w*2)))
+	full, half := units/2, units%2
+	s := strings.Repeat(barFull, full)
 	used := full
-	if part > 0 {
+	if half > 0 {
+		s += barHalf
 		used++
 	}
-	return fg(c).Render(s) + sFaint.Render(strings.Repeat(trackChar, w-used))
+	return fg(c).Render(s) + sFaint.Render(strings.Repeat(barFull, w-used))
 }
 
 type segment struct {
@@ -178,11 +230,11 @@ func stackedBar(segs []segment, w int) string {
 	var b strings.Builder
 	for i, s := range segs {
 		if cells[i] > 0 {
-			b.WriteString(fg(s.color).Render(strings.Repeat("█", cells[i])))
+			b.WriteString(fg(s.color).Render(strings.Repeat(barFull, cells[i])))
 		}
 	}
 	if total < w {
-		b.WriteString(sFaint.Render(strings.Repeat(trackChar, w-total)))
+		b.WriteString(sFaint.Render(strings.Repeat(barFull, w-total)))
 	}
 	return b.String()
 }

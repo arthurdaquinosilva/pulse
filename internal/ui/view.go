@@ -13,7 +13,10 @@ import (
 const (
 	minWidth  = 70
 	minHeight = 20
-	chromeH   = 3 // header + tab bar + footer
+	// Chrome: header row (logo, tabs, status), the rule that underlines the
+	// active tab, a blank row, then the body, then the footer.
+	chromeTop = 3
+	chromeH   = chromeTop + 1
 )
 
 // View renders the whole screen.
@@ -27,25 +30,26 @@ func (m Model) View() string {
 	}
 
 	bodyH := m.h - chromeH
+	bw := m.w - 2 // one column of margin on each side
 	var body string
 	switch {
 	case m.snap == nil:
-		body = lipgloss.Place(m.w, bodyH, lipgloss.Center, lipgloss.Center,
-			sTitle.Render("◆ pulse")+"\n"+sMuted.Render("reading kernel counters…"))
+		body = lipgloss.Place(bw, bodyH, lipgloss.Center, lipgloss.Center,
+			fg(cAccent).Bold(true).Render("◆ pulse")+"\n\n"+sMuted.Render("reading kernel counters…"))
 	case m.showHelp:
-		body = m.viewHelp(m.w, bodyH)
+		body = m.viewHelp(bw, bodyH)
 	case m.detailPID != 0:
-		body = m.viewDetail(m.w, bodyH)
+		body = m.viewDetail(bw, bodyH)
 	default:
 		switch m.tab {
 		case tabOverview:
-			body = m.viewOverview(m.w, bodyH)
+			body = m.viewOverview(bw, bodyH)
 		case tabProcesses:
-			body = m.viewProcesses(m.w, bodyH)
+			body = m.viewProcesses(bw, bodyH)
 		case tabSystem:
-			body = m.viewSystem(m.w, bodyH)
+			body = m.viewSystem(bw, bodyH)
 		case tabLearn:
-			body = m.viewLearn(m.w, bodyH)
+			body = m.viewLearn(bw, bodyH)
 		}
 	}
 
@@ -57,31 +61,92 @@ func (m Model) View() string {
 	for len(lines) < bodyH {
 		lines = append(lines, "")
 	}
-	return m.viewHeader() + "\n" + m.viewTabs() + "\n" + strings.Join(lines, "\n") + "\n" + m.viewFooter()
+	for i, l := range lines {
+		lines[i] = " " + fit(l, bw) + " "
+	}
+	return m.viewHeader() + "\n" + m.viewRule() + "\n\n" + strings.Join(lines, "\n") + "\n" + m.viewFooter()
 }
 
 // -------------------------------------------------------------- header ---
 
-func (m Model) viewHeader() string {
-	logo := lipgloss.NewStyle().Background(cAccent).Foreground(cDarkFg).Bold(true).Render(" ◆ pulse ")
-	host := strings.TrimSuffix(m.info.Hostname, ".local")
-	dot := sMuted.Render(" · ")
-	left := logo + " " + sBold.Render(host) + dot + sSubtle.Render(m.info.Chip) + dot +
-		sSubtle.Render(m.info.OSName+" "+m.info.OSVersion)
+const logoText = "◆ pulse"
 
-	state := fg(cGreen).Render("● live") + sMuted.Render(" "+shortDur(m.interval))
+// tabStart is the column where the first tab label begins.
+var tabStart = 1 + width(logoText) + 4
+
+const tabGap = 3
+
+func tabLabel(i int) string { return tabNames[i] }
+
+// tabAt maps a mouse x position on the header row to a tab.
+func tabAt(x int) (tab, bool) {
+	pos := tabStart
+	for i := range tabNames {
+		w := width(tabLabel(i))
+		if x >= pos-1 && x < pos+w+1 {
+			return tab(i), true
+		}
+		pos += w + tabGap
+	}
+	return 0, false
+}
+
+func (m Model) activeTab() int {
+	if m.showHelp || m.detailPID != 0 {
+		return -1
+	}
+	return int(m.tab)
+}
+
+func (m Model) viewHeader() string {
+	var b strings.Builder
+	b.WriteString(" " + fg(cAccent).Bold(true).Render(logoText) + strings.Repeat(" ", tabStart-1-width(logoText)))
+	for i := range tabNames {
+		if i > 0 {
+			b.WriteString(strings.Repeat(" ", tabGap))
+		}
+		if i == m.activeTab() {
+			b.WriteString(sBold.Render(tabLabel(i)))
+		} else {
+			b.WriteString(sMuted.Render(tabLabel(i)))
+		}
+	}
+
+	dot := sFaint.Render("  ·  ")
+	state := fg(cGreen).Render("●") + sMuted.Render(" live "+shortDur(m.interval))
 	if m.paused {
-		state = fg(cYellow).Bold(true).Render("⏸ paused")
+		state = fg(cYellow).Render("❚❚") + fg(cYellow).Render(" paused")
 	}
-	right := state
+	// Drop the least important items first when the terminal is narrow.
+	items := []string{sSubtle.Render(strings.TrimSuffix(m.info.Hostname, ".local"))}
 	if m.snap != nil {
-		l := m.snap.Load
-		right += dot + sMuted.Render("up ") + sText.Render(format.Uptime(m.snap.Uptime)) +
-			dot + sMuted.Render("load ") + loadText(l[0], m.info.LogicalCPUs) + " " +
-			loadText(l[1], m.info.LogicalCPUs) + " " + loadText(l[2], m.info.LogicalCPUs)
+		items = append(items, sMuted.Render("up ")+sSubtle.Render(format.Uptime(m.snap.Uptime)))
 	}
-	right += dot + sText.Render(m.now.Format("15:04:05")) + " "
-	return spread(left, right, m.w)
+	items = append(items, state)
+	left := b.String()
+	for {
+		right := strings.Join(items, dot) + " "
+		if width(left)+width(right)+2 <= m.w || len(items) == 1 {
+			return spread(left, right, m.w)
+		}
+		items = items[1:]
+	}
+}
+
+// viewRule is a faint full-width rule with an accent underline beneath the
+// active tab.
+func (m Model) viewRule() string {
+	pos, active := tabStart, m.activeTab()
+	if active < 0 {
+		return sFaint.Render(strings.Repeat("─", m.w))
+	}
+	for i := 0; i < active; i++ {
+		pos += width(tabLabel(i)) + tabGap
+	}
+	aw := width(tabLabel(active))
+	return sFaint.Render(strings.Repeat("─", pos-1)) +
+		fg(cAccent).Render(strings.Repeat("━", aw+2)) +
+		sFaint.Render(strings.Repeat("─", max(0, m.w-pos-1-aw)))
 }
 
 // loadText colours a load average relative to the number of CPUs: a load
@@ -89,7 +154,7 @@ func (m Model) viewHeader() string {
 // thread.
 func loadText(v float64, ncpu int) string {
 	frac := v / float64(max(ncpu, 1))
-	c := cText
+	c := cSubtle
 	if frac >= 1 {
 		c = cRed
 	} else if frac >= 0.7 {
@@ -105,46 +170,6 @@ func shortDur(d time.Duration) string {
 	return fmt.Sprintf("%gs", d.Seconds())
 }
 
-// ---------------------------------------------------------------- tabs ---
-
-func tabLabel(i int) string { return fmt.Sprintf(" %d %s ", i+1, tabNames[i]) }
-
-// tabAt maps a mouse x position on the tab bar to a tab.
-func tabAt(x int) (tab, bool) {
-	pos := 1
-	for i := range tabNames {
-		w := width(tabLabel(i))
-		if x >= pos && x < pos+w {
-			return tab(i), true
-		}
-		pos += w + 1
-	}
-	return 0, false
-}
-
-func (m Model) viewTabs() string {
-	var b strings.Builder
-	b.WriteString(" ")
-	for i := range tabNames {
-		if i > 0 {
-			b.WriteString(" ")
-		}
-		if tab(i) == m.tab && !m.showHelp && m.detailPID == 0 {
-			b.WriteString(lipgloss.NewStyle().Background(cSelectBg).Foreground(cAccent).Bold(true).Render(tabLabel(i)))
-		} else {
-			b.WriteString(sMuted.Render(fmt.Sprintf(" %d ", i+1)) + sSubtle.Render(tabNames[i]+" "))
-		}
-	}
-	right := ""
-	if m.snap != nil {
-		t := m.snap.Tasks
-		right = sText.Render(fmt.Sprint(t.Processes)) + sMuted.Render(" processes · ") +
-			sText.Render(fmt.Sprint(t.Threads)) + sMuted.Render(" threads · ") +
-			fg(cGreen).Render(fmt.Sprint(t.Running)) + sMuted.Render(" running ")
-	}
-	return spread(b.String(), right, m.w)
-}
-
 // -------------------------------------------------------------- footer ---
 
 func hint(key, desc string) string { return sKey.Render(key) + " " + sMuted.Render(desc) }
@@ -153,25 +178,28 @@ func (m Model) viewFooter() string {
 	var hints []string
 	switch {
 	case m.confirm != nil:
-		msg := fmt.Sprintf(" Send %s to PID %d (%s)? ", sigName(m.confirm.sig), m.confirm.pid, m.confirm.name)
-		return fit(lipgloss.NewStyle().Background(cRed).Foreground(cDarkFg).Bold(true).Render(msg)+"  "+
-			hint("y", "confirm")+"   "+hint("any other key", "cancel"), m.w)
+		msg := fmt.Sprintf(" Send %s to %s (PID %d)? ", sigName(m.confirm.sig), m.confirm.name, m.confirm.pid)
+		return fit(" "+lipgloss.NewStyle().Background(cRed).Foreground(cDarkFg).Bold(true).Render(msg)+"   "+
+			hint("y", "confirm")+"   "+hint("any key", "cancel"), m.w)
 	case m.filtering:
-		return fit(" "+m.filterIn.View(), m.w-30) + fitLeft(hint("enter", "apply")+"  "+hint("esc", "clear")+" ", 30)
+		return fit("  "+m.filterIn.View(), m.w-30) + fitLeft(hint("enter", "apply")+"   "+hint("esc", "clear")+"  ", 30)
 	case m.showHelp:
-		hints = []string{hint("esc", "close"), hint("q", "close")}
+		hints = []string{hint("esc", "close")}
 	case m.detailPID != 0:
-		hints = []string{hint("esc", "back"), hint("x", "SIGTERM"), hint("X", "SIGKILL"), hint("space", "pause"), hint("q", "quit")}
+		hints = []string{hint("esc", "back"), hint("x", "terminate"), hint("X", "kill"), hint("space", "pause")}
 	case m.tab == tabLearn:
-		hints = []string{hint("↑↓ pgup pgdn", "scroll"), hint("tab", "next view"), hint("?", "help"), hint("q", "quit")}
+		hints = []string{hint("↑↓", "scroll"), hint("tab", "next view"), hint("?", "help"), hint("q", "quit")}
 	case m.tab == tabSystem:
 		hints = []string{hint("tab", "next view"), hint("space", "pause"), hint("?", "help"), hint("q", "quit")}
 	default:
 		hints = []string{hint("↑↓", "select"), hint("enter", "details"), hint("/", "filter"),
-			hint(m.sortHint(), "sort"), hint("t", "tree"), hint("x", "kill"), hint("space", "pause"),
-			hint("?", "help"), hint("q", "quit")}
+			hint("t", "tree"), hint("x", "kill"), hint("?", "all keys"), hint("q", "quit")}
 	}
-	left := " " + strings.Join(hints, sFaint.Render("  "))
+	left := "  " + strings.Join(hints, "    ")
+	for len(hints) > 2 && width(left) > m.w-2 {
+		hints = append(hints[:len(hints)-2], hints[len(hints)-1])
+		left = "  " + strings.Join(hints, "    ")
+	}
 
 	right := ""
 	if m.status != "" && time.Now().Before(m.statusUntil) {
@@ -179,9 +207,9 @@ func (m Model) viewFooter() string {
 		if m.statusErr {
 			c = cRed
 		}
-		right = fg(c).Render(m.status) + " "
+		right = fg(c).Render(m.status) + "  "
 	} else if m.table.filter != "" && m.tableVisible() {
-		right = sMuted.Render("filter: ") + fg(cYellow).Render(m.table.filter) + " "
+		right = sMuted.Render("filter ") + fg(cYellow).Render(m.table.filter) + "  "
 	}
 	if right != "" && width(left)+width(right)+2 > m.w {
 		left = fit(left, max(0, m.w-width(right)-2))
@@ -199,77 +227,109 @@ type ovLayout struct {
 	cpuH, memH   int
 	topH         int
 	graphH       int
-	coreCols     int
-	gutter       int
+	coreRows     int
 	ioH, ioGraph int
 	tableH       int
 }
 
+// Core strips: every core is a two-cell column whose height is its load.
+const (
+	coreCellW = 2
+	coreGapW  = 1
+)
+
 func (m Model) clusterGutter() int {
 	n := 0
 	for _, c := range m.info.Clusters {
-		n = max(n, len(c.Name))
+		n = max(n, width(c.Name))
 	}
-	return n + 6
+	return n + 2 + 4 + 3 // name, gap, "100%", gap
 }
 
-func (m Model) coreLayout(cpuW int) (cols, rows, gutter int) {
-	gutter = m.clusterGutter()
-	inner := cpuW - 4
-	avail := inner - gutter
-	biggest := 1
-	for _, c := range m.info.Clusters {
-		biggest = max(biggest, len(c.CPUs))
-	}
-	const minCell = 17
-	cols = max(1, min(biggest, (avail+2)/(minCell+2)))
-	for _, c := range m.info.Clusters {
-		rows += (len(c.CPUs) + cols - 1) / cols
-	}
-	return cols, rows, gutter
+// coresPerRow is how many core cells fit beside the cluster gutter.
+func (m Model) coresPerRow(cpuW int) int {
+	avail := cardInner(cpuW) - m.clusterGutter()
+	return max(1, (avail+coreGapW)/(coreCellW+coreGapW))
 }
+
+func (m Model) coreRowCount(cpuW int) int {
+	per, rows := m.coresPerRow(cpuW), 0
+	for _, c := range m.info.Clusters {
+		rows += max(1, (len(c.CPUs)+per-1)/per)
+	}
+	return rows
+}
+
+const (
+	memMiniBody    = 3  // headline, gap, bar
+	memCompactBody = 7  // + gap, 3 legend rows
+	memFullBody    = 12 // + gap, swap, compressor, paging, graph ≥1
+)
 
 func (m Model) overviewLayout(w, bodyH int) ovLayout {
 	l := ovLayout{stacked: w < 110}
 	if l.stacked {
 		l.cpuW, l.memW = w, w
 	} else {
-		l.cpuW = w * 58 / 100
-		l.memW = w - l.cpuW
+		ws := split(w, 0.58, 0.42)
+		l.cpuW, l.memW = ws[0], ws[1]
 	}
-	var coreRows int
-	l.coreCols, coreRows, l.gutter = m.coreLayout(l.cpuW)
+	l.coreRows = m.coreRowCount(l.cpuW)
 
-	const memMin = 9
-	tiers := []struct{ graph, io, minTable int }{
-		{5, 2, 12}, {4, 2, 10}, {3, 1, 8}, {2, 1, 6}, {2, 0, 5}, {1, 0, 0},
+	// Configurations from roomiest to tightest; the first one that leaves
+	// the process table at least minRows rows wins. mem only applies to the
+	// stacked layout (narrow terminals), where Memory gets its own row.
+	tiers := []struct{ graph, io, mem, minRows int }{
+		{6, 2, memCompactBody, 12}, {5, 2, memCompactBody, 9}, {5, 1, memCompactBody, 6},
+		{4, 1, memCompactBody, 5}, {3, 1, memCompactBody, 5}, {3, 0, memCompactBody, 5},
+		{2, 0, memCompactBody, 4}, {2, 0, memMiniBody, 4}, {1, 0, memMiniBody, 3},
+		{1, 0, 0, 3}, {1, 0, 0, 0},
 	}
 	for _, t := range tiers {
 		l.graphH, l.ioGraph = t.graph, t.io
-		l.cpuH = 2 + 1 + t.graph + coreRows
+		l.cpuH = cardChrome + 4 + t.graph + l.coreRows
 		if l.stacked {
-			l.memH = min(memMin, bodyH-l.cpuH)
-			if l.memH < 4 {
-				l.memH = 0
+			l.memH, l.topH = 0, l.cpuH
+			if t.mem > 0 {
+				l.memH = cardChrome + t.mem
+				l.topH += gapY + l.memH
 			}
-			l.topH = l.cpuH + l.memH
 		} else {
-			l.topH = max(l.cpuH, memMin)
+			l.topH = max(l.cpuH, cardChrome+memCompactBody)
 			l.cpuH, l.memH = l.topH, l.topH
 		}
 		l.ioH = 0
 		if t.io > 0 {
-			l.ioH = 4 + 2*t.io
+			l.ioH = cardChrome + 3 + 2*t.io
 		}
-		l.tableH = bodyH - l.topH - l.ioH
-		if l.tableH >= t.minTable {
+		l.tableH = bodyH - l.topH - gapY
+		if l.ioH > 0 {
+			l.tableH -= l.ioH + gapY
+		}
+		if l.tableH-cardChrome-1 >= t.minRows {
 			break
 		}
 	}
-	if l.tableH < 4 {
+	if l.tableH < cardChrome+3 {
 		l.tableH = 0
 	}
+	// A tall narrow terminal can have rows to spare: give them to Memory's
+	// details (swap, compressor, paging) before the table.
+	if l.stacked && l.memH > 0 && l.tableH-cardChrome-1 > 16 {
+		extra := min(memFullBody+cardChrome-l.memH, l.tableH-cardChrome-1-16)
+		l.memH += extra
+		l.topH += extra
+		l.tableH -= extra
+	}
 	return l
+}
+
+// tableHead is how many body rows sit above the first table row.
+func tableHead(toolbar bool) int {
+	if toolbar {
+		return 3 // toolbar, gap, column header
+	}
+	return 1
 }
 
 // tableGeometry returns the screen row of the first table row and how many
@@ -277,10 +337,16 @@ func (m Model) overviewLayout(w, bodyH int) ovLayout {
 func (m Model) tableGeometry() (top, rows int) {
 	bodyH := m.h - chromeH
 	if m.tab == tabProcesses {
-		return 2 + 3, max(0, bodyH-4)
+		head := tableHead(true)
+		return chromeTop + 2 + head, max(0, cardBody(bodyH)-head)
 	}
-	l := m.overviewLayout(m.w, bodyH)
-	return 2 + l.topH + l.ioH + 2, max(0, l.tableH-3)
+	l := m.overviewLayout(m.w-2, bodyH)
+	cardTop := chromeTop + l.topH + gapY
+	if l.ioH > 0 {
+		cardTop += l.ioH + gapY
+	}
+	head := tableHead(false)
+	return cardTop + 2 + head, max(0, cardBody(l.tableH)-head)
 }
 
 func (m Model) tableRows() int {
@@ -288,21 +354,19 @@ func (m Model) tableRows() int {
 	return rows
 }
 
-// renderTable draws a process table into a panel of w×h.
-func (m Model) renderTable(title string, ids []colID, w, h int, toolbar string) string {
-	inner := w - 4
+// renderTable draws a process table into a card of w×h. compact shows only
+// the process name in the command column.
+func (m Model) renderTable(title, info string, ids []colID, w, h int, toolbar string, compact bool) string {
+	inner := cardInner(w)
 	cols := fitColumns(m.supportedColumns(ids), inner)
 	t := m.table
-	head := 1
-	if toolbar != "" {
-		head = 2
-	}
-	rows := max(0, h-2-head)
+	head := tableHead(toolbar != "")
+	rows := max(0, cardBody(h)-head)
 	t.scroll(rows)
 
 	body := make([]string, 0, h)
 	if toolbar != "" {
-		body = append(body, toolbar)
+		body = append(body, toolbar, "")
 	}
 	body = append(body, renderTableHeader(cols, &t))
 	for i := 0; i < rows; i++ {
@@ -310,7 +374,7 @@ func (m Model) renderTable(title string, ids []colID, w, h int, toolbar string) 
 		if idx >= len(t.rows) {
 			break
 		}
-		body = append(body, renderRow(t.rows[idx], cols, idx == t.cursor, inner))
+		body = append(body, renderRow(t.rows[idx], cols, idx == t.cursor, inner, compact))
 	}
 	if len(t.rows) == 0 {
 		msg := "no processes"
@@ -320,9 +384,12 @@ func (m Model) renderTable(title string, ids []colID, w, h int, toolbar string) 
 		body = append(body, "", sMuted.Render(msg))
 	}
 
-	info := sMuted.Render("sort ") + sKey.Render(t.sort.String()) + sMuted.Render(arrow(t.desc))
 	if len(t.rows) > rows && rows > 0 {
-		info += sMuted.Render(fmt.Sprintf(" · %d–%d of %d", t.offset+1, min(t.offset+rows, len(t.rows)), len(t.rows)))
+		pos := sMuted.Render(fmt.Sprintf("%d–%d of %d", t.offset+1, min(t.offset+rows, len(t.rows)), len(t.rows)))
+		if info != "" {
+			info += sFaint.Render("  ·  ")
+		}
+		info += pos
 	}
 	return panel(title, info, body, w, h, false)
 }

@@ -10,10 +10,12 @@ var (
 	cSubtle   = lipgloss.Color("#a9b1d6")
 	cMuted    = lipgloss.Color("#646c94")
 	cFaint    = lipgloss.Color("#2c3149")
-	cBorder   = lipgloss.Color("#3b4261")
+	cBorder   = lipgloss.Color("#292e42")
+	cBorderHi = lipgloss.Color("#3d59a1")
 	cAccent   = lipgloss.Color("#7aa2f7")
 	cSelectBg = lipgloss.Color("#283457")
 	cDarkFg   = lipgloss.Color("#1a1b26")
+	cTile     = lipgloss.Color("#222436")
 
 	cBlue   = lipgloss.Color("#7aa2f7")
 	cCyan   = lipgloss.Color("#7dcfff")
@@ -52,7 +54,8 @@ var (
 	sFaint  = fg(cFaint)
 	sBorder = fg(cBorder)
 	sBold   = lipgloss.NewStyle().Foreground(cText).Bold(true)
-	sTitle  = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
+	sTitle  = lipgloss.NewStyle().Foreground(cText).Bold(true)
+	sBig    = lipgloss.NewStyle().Foreground(cText).Bold(true)
 	sKey    = lipgloss.NewStyle().Foreground(cAccent).Bold(true)
 	sHeader = lipgloss.NewStyle().Foreground(cMuted).Bold(true)
 )
@@ -74,10 +77,8 @@ func severity(frac float64) lipgloss.Color {
 func cpuSeverity(pct float64) lipgloss.Color {
 	switch {
 	case pct >= 90:
-		return cRed
-	case pct >= 50:
 		return cOrange
-	case pct >= 10:
+	case pct >= 40:
 		return cYellow
 	case pct >= 0.5:
 		return cText
@@ -88,11 +89,9 @@ func cpuSeverity(pct float64) lipgloss.Color {
 // memSeverity colours a process memory footprint.
 func memSeverity(b uint64) lipgloss.Color {
 	switch {
-	case b >= 4<<30:
-		return cRed
-	case b >= 1<<30:
+	case b >= 2<<30:
 		return cOrange
-	case b >= 256<<20:
+	case b >= 1<<30:
 		return cYellow
 	case b >= 16<<20:
 		return cText

@@ -21,7 +21,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 
 ## Highlights
 
-- **Real CPU topology.** Cores are grouped by cluster (Efficiency, Performance, Super…) as the hardware reports them, not assumed. Each bar splits user time (green) from kernel time (red).
+- **Real CPU topology.** Cores are grouped by cluster (Efficiency, Performance, Super…) as the hardware reports them, not assumed. User time and kernel time are shown separately.
 - **Memory as the OS sees it.** App / Wired / Compressed / Cached / Free on macOS, and Apps / Kernel / zswap / Cache / Free on Linux. Also compression ratio, swap, paging rates, and the kernel's own *memory pressure* verdict.
 - **Hardware counters per process.** **IPC** (instructions per cycle) shows whether a program keeps the core busy or stalls on memory. **Power in watts** per process is shown too (macOS).
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.

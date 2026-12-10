@@ -51,7 +51,7 @@ var helpGroups = []bindingGroup{
 }
 
 func (m Model) viewHelp(w, h int) string {
-	inner := w - 4
+	inner := cardInner(w)
 	colW := inner
 	cols := 1
 	if inner >= 100 {

@@ -146,3 +146,21 @@ func TestScrollKeepsCursorVisible(t *testing.T) {
 		t.Fatalf("cursor %d outside window [%d,%d)", m.table.cursor, m.table.offset, m.table.offset+rows)
 	}
 }
+
+func TestCommandParts(t *testing.T) {
+	cases := []struct {
+		cmd, path, name, wantName, wantArgs string
+	}{
+		{"/usr/bin/node --watch x.js", "/usr/bin/node", "node", "node", "--watch x.js"},
+		{"/opt/go/bin/go test ./...", "", "go", "go", "test ./..."},
+		{"postgres: walwriter", "/opt/pg/bin/postgres", "postgres", "postgres: walwriter", ""},
+		{"-zsh", "/bin/zsh", "zsh", "zsh", "-zsh"},
+		{"[kworker/0:1]", "", "[kworker/0:1]", "[kworker/0:1]", ""},
+	}
+	for _, c := range cases {
+		p := &metrics.Process{Command: c.cmd, Path: c.path, Name: c.name}
+		if n, a := commandParts(p); n != c.wantName || a != c.wantArgs {
+			t.Errorf("commandParts(%q) = %q, %q; want %q, %q", c.cmd, n, a, c.wantName, c.wantArgs)
+		}
+	}
+}

@@ -278,12 +278,12 @@ func graphCells(grid [][]cell, y int) []bool {
 	row := grid[y]
 	out := make([]bool, len(row))
 	for x := 0; x < len(row); {
-		if !isBlock(row[x].r) {
+		if !isLower(row[x].r) {
 			x++
 			continue
 		}
 		j, graph := x, false
-		for ; j < len(row) && isBlock(row[j].r); j++ {
+		for ; j < len(row) && isLower(row[j].r); j++ {
 			graph = graph || row[j].r != 0x2588 || inGraphColumn(grid, y, j)
 		}
 		// A bar ends in a fractional left block or its empty track (─),
@@ -311,11 +311,14 @@ func inGraphColumn(grid [][]cell, y, x int) bool {
 	return r >= 0x2581 && r <= 0x2587
 }
 
-// isBlock reports lower blocks (▁..█), which tile horizontally.
-func isBlock(r rune) bool { return r >= 0x2581 && r <= 0x2588 }
+// isBlock reports glyphs that tile horizontally into one shape: lower
+// blocks (▁..█) and the heavy rule (━) used for thin bars.
+func isBlock(r rune) bool { return r >= 0x2581 && r <= 0x2588 || r == '━' }
+
+func isLower(r rune) bool { return r >= 0x2581 && r <= 0x2588 }
 
 func isShape(r rune) bool {
-	return (r >= 0x2581 && r <= 0x258f) || strings.ContainsRune("─│╭╮╰╯├└┤┌┐┘", r)
+	return (r >= 0x2581 && r <= 0x258f) || strings.ContainsRune("─│╭╮╰╯├└┤┌┐┘━╸", r)
 }
 
 // shape draws r as geometry; it reports false when r is not a shape glyph.
@@ -339,6 +342,15 @@ func shape(b *strings.Builder, r rune, x, y, w, h float64, fill string, inGraph 
 		return true
 	}
 	cx, cy := x+w/2, y+h/2
+	thick := h * 0.2
+	switch r {
+	case '━': // thin bar: a rounded rule through the middle of the cell
+		fmt.Fprintf(b, `<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>`, x, cy-thick/2, w+0.3, thick, fill)
+		return true
+	case '╸': // its half-cell end
+		fmt.Fprintf(b, `<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>`, x, cy-thick/2, w/2, thick, fill)
+		return true
+	}
 	line := func(d string) {
 		fmt.Fprintf(b, `<path d="%s" stroke="%s" stroke-width="1.2" fill="none"/>`, d, fill)
 	}
