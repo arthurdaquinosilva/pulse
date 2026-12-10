@@ -1,0 +1,148 @@
+package ui
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
+)
+
+func newTestModel(t *testing.T, w, h int) Model {
+	t.Helper()
+	return newTestModelFrom(t, metricstest.New(), w, h)
+}
+
+func newTestModelFrom(t *testing.T, src metrics.Source, w, h int) Model {
+	t.Helper()
+	s, err := metrics.NewSampler(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Options{Interval: 1e9, Version: "test"})
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	for i := 0; i < 3; i++ {
+		snap, err := s.Sample()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tm, _ = tm.Update(snapMsg{snap: snap})
+	}
+	return tm.(Model)
+}
+
+func press(m Model, keys ...string) Model {
+	var tm tea.Model = m
+	for _, k := range keys {
+		var msg tea.KeyMsg
+		switch k {
+		case "enter":
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		case "esc":
+			msg = tea.KeyMsg{Type: tea.KeyEsc}
+		case "down":
+			msg = tea.KeyMsg{Type: tea.KeyDown}
+		case "tab":
+			msg = tea.KeyMsg{Type: tea.KeyTab}
+		default:
+			msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		}
+		tm, _ = tm.Update(msg)
+	}
+	return tm.(Model)
+}
+
+// checkFrame asserts the frame is exactly w×h cells: no line overflows and
+// none is missing, which would make the terminal scroll or leave artefacts.
+func checkFrame(t *testing.T, name string, frame string, w, h int) {
+	t.Helper()
+	lines := strings.Split(frame, "\n")
+	if len(lines) != h {
+		t.Errorf("%s: got %d lines, want %d", name, len(lines), h)
+	}
+	for i, l := range lines {
+		if lw := ansi.StringWidth(l); lw > w {
+			t.Errorf("%s: line %d is %d cells wide, terminal is %d: %q", name, i, lw, w, ansi.Strip(l))
+		}
+	}
+	if os.Getenv("PULSE_DUMP") != "" {
+		fmt.Printf("===== %s (%dx%d)\n%s\n", name, w, h, ansi.Strip(frame))
+	}
+}
+
+func TestFramesFitTerminal(t *testing.T) {
+	sizes := [][2]int{{70, 20}, {90, 30}, {120, 36}, {160, 48}, {220, 60}}
+	sources := map[string]func() metrics.Source{
+		"mac":   func() metrics.Source { return metricstest.New() },
+		"linux": func() metrics.Source { return metricstest.NewLinux() },
+	}
+	for osName, mk := range sources {
+		for _, sz := range sizes {
+			w, h := sz[0], sz[1]
+			m := newTestModelFrom(t, mk(), w, h)
+			views := map[string]Model{
+				"overview":   m,
+				"processes":  press(m, "2"),
+				"system":     press(m, "3"),
+				"learn":      press(m, "4"),
+				"help":       press(m, "?"),
+				"detail":     press(m, "2", "down", "down", "enter"),
+				"tree":       press(m, "2", "t"),
+				"filter":     press(m, "2", "/", "p", "r", "o"),
+				"filternone": press(m, "2", "/", "z", "z", "z", "enter"),
+				"confirm":    press(m, "x"),
+			}
+			for name, v := range views {
+				checkFrame(t, fmt.Sprintf("%s/%s@%dx%d", osName, name, w, h), v.View(), w, h)
+			}
+		}
+	}
+}
+
+func TestLinuxHidesUnsupportedColumns(t *testing.T) {
+	m := newTestModelFrom(t, metricstest.NewLinux(), 220, 50)
+	frame := press(m, "2").View()
+	for _, col := range []string{" IPC", "POWER"} {
+		if strings.Contains(frame, col) {
+			t.Errorf("Linux process table should not show %q", col)
+		}
+	}
+	if !strings.Contains(press(m, "1").View(), "Kernel") {
+		t.Error("Linux memory panel should label wired memory as Kernel")
+	}
+}
+
+func TestTooSmall(t *testing.T) {
+	m := newTestModel(t, 40, 10)
+	if !strings.Contains(m.View(), "too small") {
+		t.Fatal("expected a 'too small' message")
+	}
+}
+
+func TestSelectionFollowsPID(t *testing.T) {
+	m := newTestModel(t, 120, 40)
+	m = press(m, "down", "down", "down")
+	pid := m.table.selected().PID
+	m = press(m, "m") // re-sort by memory
+	if got := m.table.selected().PID; got != pid {
+		t.Fatalf("selection jumped from PID %d to %d after re-sort", pid, got)
+	}
+}
+
+func TestScrollKeepsCursorVisible(t *testing.T) {
+	m := newTestModel(t, 120, 30)
+	m = press(m, "2")
+	for i := 0; i < 80; i++ {
+		m = press(m, "down")
+	}
+	_, rows := m.tableGeometry()
+	if m.table.cursor < m.table.offset || m.table.cursor >= m.table.offset+rows {
+		t.Fatalf("cursor %d outside window [%d,%d)", m.table.cursor, m.table.offset, m.table.offset+rows)
+	}
+}

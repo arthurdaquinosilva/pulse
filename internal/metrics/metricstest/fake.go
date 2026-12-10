@@ -1,0 +1,135 @@
+// Package metricstest provides a deterministic metrics.Source for tests.
+package metricstest
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+)
+
+// Fake is a metrics.Source whose counters advance by a fixed amount on every
+// read, so rates are predictable.
+type Fake struct {
+	Info  metrics.SystemInfo
+	Procs int
+	step  uint64
+}
+
+// New returns a Fake with a 3-cluster, 12-core topology.
+func New() *Fake {
+	cpuCluster := []int{2, 2, 2, 2, 2, 2, 0, 0, 1, 1, 1, 1}
+	return &Fake{
+		Procs: 300,
+		Info: metrics.SystemInfo{
+			OS: "darwin", KernelName: "Darwin",
+			Caps:     metrics.Capabilities{ProcCounters: true, ProcEnergy: true, ProcSyscalls: true},
+			Hostname: "test-host.local", OSName: "macOS", OSVersion: "99.0", OSBuild: "T1",
+			KernelRelease: "99.0.0", Model: "Mac0,0", Chip: "Test Chip", Arch: "arm64",
+			MemTotal: 16 << 30, PageSize: 16384, CacheLine: 128,
+			LogicalCPUs: 12, PhysicalCPUs: 12,
+			Clusters: []metrics.Cluster{
+				{Name: "Super", Short: "S", CPUs: []int{6, 7}, L1I: 192 << 10, L1D: 128 << 10, L2: 20 << 20, CPUsPerL2: 2},
+				{Name: "Performance", Short: "P", CPUs: []int{8, 9, 10, 11}, L1I: 128 << 10, L1D: 64 << 10, L2: 20 << 20, CPUsPerL2: 4},
+				{Name: "Efficiency", Short: "E", CPUs: []int{0, 1, 2, 3, 4, 5}, L1I: 160 << 10, L1D: 96 << 10, L2: 8 << 20, CPUsPerL2: 6},
+			},
+			CPUCluster: cpuCluster,
+			BootTime:   time.Now().Add(-50 * time.Hour),
+		},
+	}
+}
+
+// NewLinux returns a Fake that looks like an 8-thread x86 Linux box with
+// SMT, an L3 cache and no per-process counters or energy.
+func NewLinux() *Fake {
+	f := New()
+	cpus := []int{0, 1, 2, 3, 4, 5, 6, 7}
+	f.Info.OS, f.Info.KernelName = "linux", "Linux"
+	f.Info.OSName, f.Info.OSVersion, f.Info.OSBuild = "Ubuntu", "24.04", ""
+	f.Info.Chip, f.Info.Arch, f.Info.Model = "Intel(R) Core(TM) i7-1165G7", "x86_64", "LENOVO 20XW"
+	f.Info.Caps = metrics.Capabilities{}
+	f.Info.PageSize, f.Info.CacheLine = 4096, 64
+	f.Info.LogicalCPUs, f.Info.PhysicalCPUs = 8, 4
+	f.Info.Clusters = []metrics.Cluster{{Name: "CPU", Short: "C", CPUs: cpus, L1I: 32 << 10, L1D: 48 << 10, L2: 1280 << 10, CPUsPerL2: 2, L3: 12 << 20}}
+	f.Info.CPUCluster = make([]int, 8)
+	return f
+}
+
+var _ metrics.Source = (*Fake)(nil)
+
+func (f *Fake) SystemInfo() (metrics.SystemInfo, error) { return f.Info, nil }
+
+func (f *Fake) CPUTicks() ([]metrics.CPUTicks, error) {
+	f.step++
+	out := make([]metrics.CPUTicks, f.Info.LogicalCPUs)
+	for i := range out {
+		busy := uint64(i * 8) // core i is i*8% busy
+		out[i] = metrics.CPUTicks{
+			User:   f.step * busy * 2 / 3,
+			System: f.step * busy / 3,
+			Idle:   f.step * (100 - busy),
+		}
+	}
+	return out, nil
+}
+
+func (f *Fake) VM() (metrics.VMStats, error) {
+	return metrics.VMStats{
+		PageSize: 16384, Total: 16 << 30,
+		Internal: 400_000, Purgeable: 10_000, Wired: 100_000, Compressor: 150_000,
+		External: 200_000, Compressed: 400_000,
+		Faults: f.step * 1000, Pageins: f.step * 10, Pageouts: f.step,
+		SwapTotal: 2 << 30, SwapUsed: 256 << 20,
+		PressureAvailable: 55, PressureState: 1,
+	}, nil
+}
+
+func (f *Fake) LoadAvg() ([3]float64, error) { return [3]float64{3.2, 2.1, 1.5}, nil }
+
+func (f *Fake) Processes() ([]metrics.ProcRaw, error) {
+	out := make([]metrics.ProcRaw, f.Procs)
+	start := time.Unix(1_700_000_000, 0)
+	for i := range out {
+		pid := i + 1
+		ppid := 1
+		if i > 10 {
+			ppid = (i % 10) + 2
+		}
+		out[i] = metrics.ProcRaw{
+			PID: pid, PPID: ppid, UID: 501, Status: 2,
+			Name: fmt.Sprintf("proc-%03d", pid), Start: start,
+			HasTask: i%7 != 0, HasRusage: i%7 != 0,
+			Threads: 1 + i%9, RunningThreads: i % 2,
+			UserNS:   f.step * uint64(i) * 1_000_000,
+			SystemNS: f.step * uint64(i) * 500_000,
+			RSS:      uint64(i) << 20, VSize: 400 << 30, Footprint: uint64(i) << 21,
+			Instructions: f.step * uint64(i+1) * 3_000_000, Cycles: f.step * uint64(i+1) * 2_000_000,
+			EnergyNJ: f.step * uint64(i) * 10_000_000,
+			DiskRead: f.step * uint64(i) << 12,
+		}
+	}
+	return out, nil
+}
+
+func (f *Fake) ProcessDetail(pid int) (string, []string) {
+	return fmt.Sprintf("/usr/bin/proc-%03d", pid), []string{fmt.Sprintf("/usr/bin/proc-%03d", pid), "--flag", "value"}
+}
+
+func (f *Fake) Network() ([]metrics.NetIfRaw, error) {
+	return []metrics.NetIfRaw{
+		{Name: "lo0", Up: true, Loopback: true, RxBytes: f.step * 1e6, TxBytes: f.step * 1e6},
+		{Name: "en0", Up: true, RxBytes: f.step * 2e6, TxBytes: f.step * 5e5, RxPackets: f.step * 1000, TxPackets: f.step * 400},
+	}, nil
+}
+
+func (f *Fake) Disk() (metrics.DiskRaw, error) {
+	return metrics.DiskRaw{
+		BytesRead: f.step * 10e6, BytesWritten: f.step * 2e6,
+		Reads: f.step * 100, Writes: f.step * 20,
+		ReadTimeNS: f.step * 100 * 1e6, WriteTimeNS: f.step * 20 * 2e6,
+	}, nil
+}
+
+func (f *Fake) Filesystems() ([]metrics.FSUsage, error) {
+	return []metrics.FSUsage{{Mount: "/", Device: "/dev/disk3s1", Type: "apfs", Total: 500 << 30, Used: 300 << 30, Avail: 200 << 30}}, nil
+}

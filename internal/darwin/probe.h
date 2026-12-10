@@ -1,0 +1,161 @@
+// probe.h — thin C layer over the Mach / BSD / IOKit interfaces that macOS
+// exposes for system telemetry. Every function here is a direct, allocation-
+// free (from Go's point of view) read of kernel state; all derived values
+// (rates, percentages) are computed on the Go side.
+//
+// Kernel interfaces used:
+//   host_processor_info()  per-CPU scheduler tick counters      (Mach)
+//   host_statistics64()    virtual-memory page accounting        (Mach)
+//   mach_timebase_info()   Mach absolute-time → nanoseconds      (Mach)
+//   proc_listallpids()     enumerate processes                   (libproc)
+//   proc_pidinfo()         per-process BSD + Mach task info      (libproc)
+//   proc_pid_rusage()      per-process resource usage (v6)       (libproc)
+//   sysctl(NET_RT_IFLIST2) 64-bit network interface counters     (BSD)
+//   IOBlockStorageDriver   block-device I/O statistics           (IOKit)
+//   IODeviceTree:/cpus     CPU cluster topology                  (IOKit)
+
+#ifndef PULSE_PROBE_H
+#define PULSE_PROBE_H
+
+#include <stdint.h>
+
+// ---------------------------------------------------------------- CPU ----
+
+typedef struct {
+    uint64_t user;
+    uint64_t system;
+    uint64_t idle;
+    uint64_t nice;
+} pl_cpu_ticks;
+
+// Fills up to `max` entries, writes the CPU count to *n. Returns 0 on success.
+int pl_cpu_ticks_read(pl_cpu_ticks *out, int max, int *n);
+
+// Writes the cluster-type letter ('E', 'P', 'M', ...) of logical CPU i into
+// out[i], as published by the device tree. Returns the number of CPUs found,
+// or -1 when the device tree is unavailable (e.g. Intel Macs).
+int pl_cpu_cluster_types(char *out, int max);
+
+// ------------------------------------------------------------- Memory ----
+
+typedef struct {
+    uint64_t page_size;
+    uint64_t total_bytes;
+
+    // Page counts (multiply by page_size for bytes).
+    uint64_t free_count;
+    uint64_t active_count;
+    uint64_t inactive_count;
+    uint64_t speculative_count;
+    uint64_t wire_count;
+    uint64_t compressor_count;   // pages *occupied by* the compressor
+    uint64_t purgeable_count;
+    uint64_t external_count;     // file-backed pages
+    uint64_t internal_count;     // anonymous pages
+    uint64_t throttled_count;
+    uint64_t compressed_count;   // pages *stored in* the compressor (uncompressed size)
+
+    // Cumulative event counters since boot.
+    uint64_t faults;
+    uint64_t cow_faults;
+    uint64_t pageins;
+    uint64_t pageouts;
+    uint64_t swapins;
+    uint64_t swapouts;
+    uint64_t compressions;
+    uint64_t decompressions;
+
+    uint64_t swap_total;
+    uint64_t swap_used;
+
+    int32_t  pressure_available; // kern.memorystatus_level (% of memory available)
+    int32_t  pressure_state;     // kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical
+} pl_vm;
+
+int pl_vm_read(pl_vm *out);
+
+// ---------------------------------------------------------------- Misc ---
+
+// Load averages over 1, 5, 15 minutes. Returns 0 on success.
+int pl_loadavg(double out[3]);
+
+// ----------------------------------------------------------- Processes ---
+
+enum {
+    PL_PROC_HAS_BSD    = 1 << 0,
+    PL_PROC_HAS_TASK   = 1 << 1, // Mach task info readable (same user or root)
+    PL_PROC_HAS_RUSAGE = 1 << 2,
+};
+
+typedef struct {
+    int32_t  pid;
+    int32_t  ppid;
+    uint32_t uid;
+    uint32_t status;          // SIDL=1 SRUN=2 SSLEEP=3 SSTOP=4 SZOMB=5
+    int32_t  nice;
+    int32_t  priority;
+    uint32_t flags;           // PL_PROC_* bits
+    uint32_t threads;
+    uint32_t running_threads;
+    char     name[64];
+
+    uint64_t start_sec;
+    uint64_t start_usec;
+
+    uint64_t user_ns;         // cumulative CPU time in user mode
+    uint64_t system_ns;       // cumulative CPU time in kernel mode
+    uint64_t rss;             // resident set size, bytes
+    uint64_t vsize;           // virtual address space size, bytes
+    uint64_t footprint;       // physical footprint, bytes (what Activity Monitor shows)
+
+    uint64_t faults;
+    uint64_t pageins;
+    uint64_t csw;             // context switches
+    uint64_t syscalls_mach;
+    uint64_t syscalls_unix;
+
+    uint64_t disk_read;       // bytes read from storage
+    uint64_t disk_written;    // bytes written to storage
+    uint64_t instructions;    // retired instructions (PMC)
+    uint64_t cycles;          // CPU cycles (PMC)
+    uint64_t energy_nj;       // energy billed to the process, nanojoules
+} pl_proc;
+
+// Fills up to `max` processes. Returns the number written, or -1 on error.
+// If the return value equals `max`, the buffer may have been too small.
+int pl_procs_read(pl_proc *out, int max);
+
+// Absolute executable path for pid into buf. Returns length, or <= 0 on error.
+int pl_proc_path(int pid, char *buf, int buflen);
+
+// ------------------------------------------------------------- Network ---
+
+typedef struct {
+    char     name[16];
+    uint32_t flags;           // IFF_* flags
+    uint64_t ibytes;
+    uint64_t obytes;
+    uint64_t ipackets;
+    uint64_t opackets;
+    uint64_t ierrors;
+    uint64_t oerrors;
+} pl_netif;
+
+// Returns number of interfaces written, or -1 on error.
+int pl_net_read(pl_netif *out, int max);
+
+// ---------------------------------------------------------------- Disk ---
+
+typedef struct {
+    uint64_t bytes_read;
+    uint64_t bytes_written;
+    uint64_t reads;
+    uint64_t writes;
+    uint64_t read_time_ns;
+    uint64_t write_time_ns;
+} pl_disk;
+
+// Sums statistics across all block storage drivers. Returns 0 on success.
+int pl_disk_read(pl_disk *out);
+
+#endif

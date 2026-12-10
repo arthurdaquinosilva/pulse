@@ -1,0 +1,584 @@
+package ui
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/arthurdaquinosilva/pulse/internal/format"
+	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+)
+
+// ------------------------------------------------------------- sorting ---
+
+type sortKey int
+
+const (
+	sortCPU sortKey = iota
+	sortMem
+	sortPower
+	sortIPC
+	sortDisk
+	sortThreads
+	sortTime
+	sortPID
+	sortName
+	sortUser
+	numSortKeys
+)
+
+var sortNames = [...]string{"CPU", "Memory", "Power", "IPC", "Disk I/O", "Threads", "CPU time", "PID", "Name", "User"}
+
+func (k sortKey) String() string { return sortNames[k] }
+
+// defaultDesc reports whether a key naturally sorts largest-first.
+func (k sortKey) defaultDesc() bool {
+	return k != sortPID && k != sortName && k != sortUser
+}
+
+func lessBy(k sortKey, a, b *metrics.Process) (less, equal bool) {
+	cmpF := func(x, y float64) (bool, bool) { return x < y, x == y }
+	switch k {
+	case sortCPU:
+		return cmpF(a.CPU, b.CPU)
+	case sortMem:
+		return a.Memory < b.Memory, a.Memory == b.Memory
+	case sortPower:
+		return cmpF(a.PowerW, b.PowerW)
+	case sortIPC:
+		return cmpF(a.IPC, b.IPC)
+	case sortDisk:
+		return cmpF(a.DiskReadBps+a.DiskWriteBps, b.DiskReadBps+b.DiskWriteBps)
+	case sortThreads:
+		return a.Threads < b.Threads, a.Threads == b.Threads
+	case sortTime:
+		return a.CPUTime < b.CPUTime, a.CPUTime == b.CPUTime
+	case sortPID:
+		return a.PID < b.PID, a.PID == b.PID
+	case sortName:
+		x, y := strings.ToLower(a.Name), strings.ToLower(b.Name)
+		return x < y, x == y
+	case sortUser:
+		return a.User < b.User, a.User == b.User
+	}
+	return false, true
+}
+
+// sortProcs orders ps in place. Ties are broken by PID so rows never jitter
+// between refreshes.
+func sortProcs(ps []*metrics.Process, k sortKey, desc bool) {
+	sort.SliceStable(ps, func(i, j int) bool {
+		less, eq := lessBy(k, ps[i], ps[j])
+		if eq {
+			return ps[i].PID < ps[j].PID
+		}
+		if desc {
+			return !less
+		}
+		return less
+	})
+}
+
+// ---------------------------------------------------------- table state ---
+
+type tableRow struct {
+	p      *metrics.Process
+	prefix string // tree drawing characters
+}
+
+type procTable struct {
+	rows     []tableRow
+	cursor   int
+	selPID   int
+	offset   int
+	sort     sortKey
+	desc     bool
+	tree     bool
+	filter   string
+	onlyMine bool
+	myUID    uint32
+}
+
+func newProcTable(uid uint32) procTable {
+	return procTable{sort: sortCPU, desc: true, myUID: uid}
+}
+
+func (t *procTable) setSort(k sortKey) {
+	if t.sort == k {
+		t.desc = !t.desc
+		return
+	}
+	t.sort = k
+	t.desc = k.defaultDesc()
+}
+
+func matches(p *metrics.Process, f string) bool {
+	if f == "" {
+		return true
+	}
+	f = strings.ToLower(f)
+	return strings.Contains(strings.ToLower(p.Name), f) ||
+		strings.Contains(strings.ToLower(p.Command), f) ||
+		strings.Contains(strings.ToLower(p.User), f) ||
+		strings.HasPrefix(strconv.Itoa(p.PID), f)
+}
+
+// rebuild recomputes visible rows from a fresh process list, keeping the
+// cursor on the same PID when it still exists (as htop does).
+func (t *procTable) rebuild(procs []metrics.Process) {
+	list := make([]*metrics.Process, 0, len(procs))
+	for i := range procs {
+		p := &procs[i]
+		if t.onlyMine && p.UID != t.myUID {
+			continue
+		}
+		if !matches(p, t.filter) {
+			continue
+		}
+		list = append(list, p)
+	}
+
+	if t.tree {
+		t.rows = buildTree(list, t.sort, t.desc)
+	} else {
+		sortProcs(list, t.sort, t.desc)
+		t.rows = make([]tableRow, len(list))
+		for i, p := range list {
+			t.rows[i] = tableRow{p: p}
+		}
+	}
+
+	if t.selPID != 0 {
+		for i, r := range t.rows {
+			if r.p.PID == t.selPID {
+				t.cursor = i
+				return
+			}
+		}
+	}
+	t.clampCursor()
+}
+
+// buildTree arranges processes by parent, siblings ordered by the sort key.
+func buildTree(list []*metrics.Process, k sortKey, desc bool) []tableRow {
+	present := make(map[int]bool, len(list))
+	for _, p := range list {
+		present[p.PID] = true
+	}
+	children := map[int][]*metrics.Process{}
+	var roots []*metrics.Process
+	for _, p := range list {
+		if p.PPID == p.PID || !present[p.PPID] {
+			roots = append(roots, p)
+			continue
+		}
+		children[p.PPID] = append(children[p.PPID], p)
+	}
+	sortProcs(roots, k, desc)
+
+	rows := make([]tableRow, 0, len(list))
+	var walk func(p *metrics.Process, indent string, last, root bool)
+	walk = func(p *metrics.Process, indent string, last, root bool) {
+		prefix := ""
+		next := indent
+		if !root {
+			if last {
+				prefix = indent + "└─ "
+				next = indent + "   "
+			} else {
+				prefix = indent + "├─ "
+				next = indent + "│  "
+			}
+		}
+		rows = append(rows, tableRow{p: p, prefix: prefix})
+		kids := children[p.PID]
+		sortProcs(kids, k, desc)
+		for i, c := range kids {
+			walk(c, next, i == len(kids)-1, false)
+		}
+	}
+	for _, r := range roots {
+		walk(r, "", true, true)
+	}
+	return rows
+}
+
+func (t *procTable) clampCursor() {
+	if t.cursor >= len(t.rows) {
+		t.cursor = len(t.rows) - 1
+	}
+	if t.cursor < 0 {
+		t.cursor = 0
+	}
+	if len(t.rows) > 0 {
+		t.selPID = t.rows[t.cursor].p.PID
+	} else {
+		t.selPID = 0
+	}
+}
+
+func (t *procTable) move(delta int) {
+	t.cursor += delta
+	t.clampCursor()
+}
+
+func (t *procTable) moveTo(i int) {
+	t.cursor = i
+	t.clampCursor()
+}
+
+func (t *procTable) selected() *metrics.Process {
+	if t.cursor >= 0 && t.cursor < len(t.rows) {
+		return t.rows[t.cursor].p
+	}
+	return nil
+}
+
+// scroll adjusts the viewport so the cursor is visible in h rows.
+func (t *procTable) scroll(h int) {
+	if h <= 0 {
+		return
+	}
+	if t.cursor < t.offset {
+		t.offset = t.cursor
+	}
+	if t.cursor >= t.offset+h {
+		t.offset = t.cursor - h + 1
+	}
+	if max := len(t.rows) - h; t.offset > max {
+		t.offset = max
+	}
+	if t.offset < 0 {
+		t.offset = 0
+	}
+}
+
+// ------------------------------------------------------------- columns ---
+
+type colID int
+
+const (
+	colPID colID = iota
+	colOwner
+	colState
+	colCPU
+	colCPUBar
+	colMem
+	colMemPct
+	colThreads
+	colIPC
+	colDiskRead
+	colDiskWrite
+	colPower
+	colTime
+	colCommand
+)
+
+type column struct {
+	id    colID
+	title string
+	w     int
+	right bool
+	prio  int // lower survives longer when space is short
+	sort  sortKey
+}
+
+const noSort sortKey = -1
+
+var allColumns = []column{
+	{colPID, "PID", 7, true, 0, sortPID}, // Linux PIDs reach 4194304
+	{colOwner, "USER", 10, false, 3, sortUser},
+	{colState, "S", 1, false, 4, noSort},
+	{colCPU, "CPU%", 6, true, 0, sortCPU},
+	{colCPUBar, "", 8, false, 7, noSort},
+	{colMem, "MEM", 6, true, 0, sortMem},
+	{colMemPct, "MEM%", 5, true, 8, sortMem},
+	{colThreads, "THR", 4, true, 5, sortThreads},
+	{colIPC, "IPC", 4, true, 4, sortIPC},
+	{colDiskRead, "READ/s", 7, true, 6, sortDisk},
+	{colDiskWrite, "WRITE/s", 7, true, 6, sortDisk},
+	{colPower, "POWER", 6, true, 3, sortPower},
+	{colTime, "TIME+", 9, true, 5, sortTime},
+	{colCommand, "COMMAND", 0, false, 0, sortName},
+}
+
+var compactColumns = []colID{colPID, colOwner, colState, colCPU, colCPUBar, colMem, colThreads, colPower, colTime, colCommand}
+
+const minCommandWidth = 24
+
+// fitColumns drops low-priority columns until everything fits in w, then
+// gives the remainder to COMMAND.
+func fitColumns(ids []colID, w int) []column {
+	var cols []column
+	for _, c := range allColumns {
+		for _, id := range ids {
+			if c.id == id {
+				cols = append(cols, c)
+			}
+		}
+	}
+	need := func(cs []column) int {
+		n := 0
+		for _, c := range cs {
+			if c.id == colCommand {
+				n += minCommandWidth
+			} else {
+				n += c.w + 1
+			}
+		}
+		return n
+	}
+	for need(cols) > w {
+		worst := -1
+		for i, c := range cols {
+			if c.id == colCommand {
+				continue
+			}
+			if worst < 0 || c.prio > cols[worst].prio || (c.prio == cols[worst].prio && i > worst) {
+				worst = i
+			}
+		}
+		if worst < 0 || cols[worst].prio == 0 {
+			break
+		}
+		cols = append(cols[:worst], cols[worst+1:]...)
+	}
+	used := 0
+	for _, c := range cols {
+		if c.id != colCommand {
+			used += c.w + 1
+		}
+	}
+	for i := range cols {
+		if cols[i].id == colCommand {
+			cols[i].w = max(w-used, 8)
+		}
+	}
+	return cols
+}
+
+// ------------------------------------------------------------ rendering ---
+
+func renderTableHeader(cols []column, t *procTable) string {
+	var b strings.Builder
+	for i, c := range cols {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		title := c.title
+		active := c.sort == t.sort && c.sort != noSort &&
+			!(c.id == colMemPct) && !(c.id == colDiskWrite)
+		if active {
+			arrow := "▲"
+			if t.desc {
+				arrow = "▼"
+			}
+			title += arrow
+		}
+		var cell string
+		if c.right {
+			cell = fitLeft(title, c.w)
+		} else {
+			cell = fit(title, c.w)
+		}
+		if active {
+			b.WriteString(sKey.Render(cell))
+		} else {
+			b.WriteString(sHeader.Render(cell))
+		}
+	}
+	return b.String()
+}
+
+func renderRow(r tableRow, cols []column, selected bool, rowW int) string {
+	if selected {
+		var b strings.Builder
+		for i, c := range cols {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			txt, _ := cellText(r, c)
+			if c.id == colCPUBar {
+				txt = plainBar(r.p.CPU/100, c.w)
+			}
+			if c.right {
+				b.WriteString(fitLeft(txt, c.w))
+			} else {
+				b.WriteString(fit(txt, c.w))
+			}
+		}
+		return lipgloss.NewStyle().Background(cSelectBg).Foreground(cText).Bold(true).
+			Render(fit(b.String(), rowW))
+	}
+
+	var b strings.Builder
+	for i, c := range cols {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		switch c.id {
+		case colCPUBar:
+			if r.p.Restricted {
+				b.WriteString(strings.Repeat(" ", c.w))
+			} else {
+				b.WriteString(bar(r.p.CPU/100, c.w, cpuSeverity(r.p.CPU)))
+			}
+		case colCommand:
+			b.WriteString(fit(styledCommand(r), c.w))
+		default:
+			txt, col := cellText(r, c)
+			if c.right {
+				txt = fitLeft(txt, c.w)
+			} else {
+				txt = fit(txt, c.w)
+			}
+			b.WriteString(fg(col).Render(txt))
+		}
+	}
+	return b.String()
+}
+
+func plainBar(frac float64, w int) string {
+	n := int(clampF(frac, 0, 1)*float64(w) + 0.5)
+	return strings.Repeat("█", n) + strings.Repeat(" ", w-n)
+}
+
+const dash = "—"
+
+func cellText(r tableRow, c column) (string, lipgloss.Color) {
+	p := r.p
+	switch c.id {
+	case colPID:
+		return strconv.Itoa(p.PID), cSubtle
+	case colOwner:
+		col := cMuted
+		if p.User == "root" {
+			col = cOrange
+		}
+		return format.Truncate(p.User, c.w), col
+	case colState:
+		return string(p.State), stateColor(p.State)
+	case colCPU:
+		if p.Restricted {
+			return dash, cFaint
+		}
+		return fmt.Sprintf("%.1f", p.CPU), cpuSeverity(p.CPU)
+	case colMem:
+		if p.Memory == 0 {
+			return dash, cFaint
+		}
+		return format.BytesShort(p.Memory), memSeverity(p.Memory)
+	case colMemPct:
+		if p.Memory == 0 {
+			return dash, cFaint
+		}
+		return fmt.Sprintf("%.1f", p.MemPct), memSeverity(p.Memory)
+	case colThreads:
+		if p.Threads == 0 {
+			return dash, cFaint
+		}
+		return strconv.Itoa(p.Threads), cSubtle
+	case colIPC:
+		if p.IPC <= 0 {
+			return "", cFaint
+		}
+		return fmt.Sprintf("%.2f", p.IPC), ipcColor(p.IPC)
+	case colDiskRead:
+		return ioCell(p.DiskReadBps, p.HasRusage)
+	case colDiskWrite:
+		return ioCell(p.DiskWriteBps, p.HasRusage)
+	case colPower:
+		if !p.HasRusage {
+			return dash, cFaint
+		}
+		if p.PowerW < 0.005 {
+			return "0", cFaint
+		}
+		return fmt.Sprintf("%.2fW", p.PowerW), powerColor(p.PowerW)
+	case colTime:
+		if p.Restricted {
+			return dash, cFaint
+		}
+		return format.CPUTime(p.CPUTime), cMuted
+	case colCommand:
+		return r.prefix + p.Command, cText
+	}
+	return "", cText
+}
+
+func ioCell(v float64, known bool) (string, lipgloss.Color) {
+	if !known {
+		return dash, cFaint
+	}
+	if v < 1 {
+		return "0", cFaint
+	}
+	col := cText
+	if v >= 50<<20 {
+		col = cOrange
+	} else if v >= 1<<20 {
+		col = cYellow
+	}
+	return format.RateShort(v), col
+}
+
+func styledCommand(r tableRow) string {
+	p := r.p
+	pre := sFaint.Render(r.prefix)
+	cmd, name := p.Command, p.Name
+	nameStyle := sText
+	if p.State == 'R' {
+		nameStyle = fg(cGreen)
+	}
+	if cmd == name || name == "" {
+		return pre + nameStyle.Render(cmd)
+	}
+	if i := strings.Index(cmd, name); i >= 0 {
+		return pre + sMuted.Render(cmd[:i]) + nameStyle.Render(name) + sMuted.Render(cmd[i+len(name):])
+	}
+	return pre + nameStyle.Render(name) + " " + sMuted.Render(cmd)
+}
+
+func stateColor(s byte) lipgloss.Color {
+	switch s {
+	case 'R':
+		return cGreen
+	case 'Z':
+		return cRed
+	case 'T':
+		return cYellow
+	case '?':
+		return cFaint
+	}
+	return cMuted
+}
+
+// ipcColor: high IPC means the core is retiring many instructions per clock
+// (good use of the pipeline); low IPC usually means it is stalled waiting
+// on memory or mispredicted branches.
+func ipcColor(ipc float64) lipgloss.Color {
+	switch {
+	case ipc >= 2.5:
+		return cGreen
+	case ipc >= 1.2:
+		return cText
+	case ipc >= 0.6:
+		return cYellow
+	}
+	return cOrange
+}
+
+func powerColor(w float64) lipgloss.Color {
+	switch {
+	case w >= 5:
+		return cRed
+	case w >= 1:
+		return cOrange
+	case w >= 0.2:
+		return cYellow
+	}
+	return cSubtle
+}

@@ -1,0 +1,303 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/arthurdaquinosilva/pulse/internal/format"
+)
+
+// topic explains one metric. Where Linux and macOS differ, the linux*
+// fields override the defaults; os restricts a topic to one platform.
+type topic struct {
+	title       string
+	os          string // "", "darwin" or "linux"
+	source      string
+	linuxSource string
+	body        []string
+	linuxBody   []string
+}
+
+var topics = []topic{
+	{
+		title:  "How any monitor measures anything: counters and deltas",
+		source: "every metric in pulse",
+		body: []string{
+			"The kernel almost never reports a rate. It keeps cumulative counters that only grow: ticks spent idle since boot, bytes received since boot, page faults since boot. A monitor reads every counter, waits, reads again, and divides the difference by the elapsed wall-clock time.",
+			"That's why the first frame takes a moment: with a single reading there is nothing to compare against. It's also why a shorter refresh interval looks noisier. Fewer events fall inside each window, so the ratio jumps around more.",
+		},
+	},
+	{
+		title:       "CPU utilisation: user, system, nice, idle",
+		source:      "host_processor_info(PROCESSOR_CPU_LOAD_INFO)",
+		linuxSource: "/proc/stat (the cpuN lines)",
+		body: []string{
+			"A timer interrupt fires on each core many times a second. On every tick the kernel charges that tick to whatever the core was doing: running user code (user), running kernel code on someone's behalf (system: syscalls, page faults, interrupts, drivers), running low-priority niced user code (nice), or nothing at all (idle).",
+			"Utilisation is Δbusy ÷ Δtotal between two readings. In the bars, green is user time and red is system time. A lot of red means the workload spends its time crossing into the kernel: heavy I/O, many small syscalls, or memory pressure triggering page faults.",
+		},
+		linuxBody: []string{
+			"Linux charges every tick of every core to one of ten states: user, nice, system, idle, iowait, irq, softirq, steal, guest and guest_nice. pulse folds them into the four bar colours. Interrupt and soft-interrupt time count as system, because the core was busy, just not with your code. Steal also counts as system: it's time the hypervisor gave your virtual CPU to another VM.",
+			"iowait counts as idle. It means the core had nothing to run while some task waited for disk I/O. The core was free, so iowait is not a measure of disk saturation (despite folklore). Green is user time and red is kernel time. A lot of red means the workload keeps crossing into the kernel.",
+		},
+	},
+	{
+		title:       "Heterogeneous cores and clusters",
+		source:      "sysctl hw.perflevelN.* + IORegistry IODeviceTree:/cpus (cluster-type)",
+		linuxSource: "/sys/devices/cpu_core|cpu_atom/cpus · /sys/devices/system/cpu/cpuN/cpu_capacity",
+		body: []string{
+			"Apple Silicon mixes core designs on one chip. Efficiency cores are narrow, in-order-ish and frugal. Performance cores are wide, deeply out-of-order and power-hungry. Cores of the same kind are grouped into a cluster that shares an L2 cache and a clock/voltage domain.",
+			"The scheduler places threads by Quality of Service: background work (Spotlight indexing, backups) is steered to efficiency cores, and interactive work to performance cores. So you'll often see the E cluster busy while P cores sleep, and that's by design. The System tab shows each cluster's cache sizes.",
+		},
+		linuxBody: []string{
+			"Many modern chips mix core designs. Intel hybrid CPUs (12th gen and later) pair wide Performance cores with small Efficiency cores, and Linux exposes them as two separate PMUs, cpu_core and cpu_atom. ARM big.LITTLE and DynamIQ systems (phones, Raspberry Pi-class boards, Ampere/Graviton are homogeneous though) publish a relative cpu_capacity for each core, which pulse uses to group them into tiers.",
+			"The scheduler's Energy Aware Scheduling (ARM) and Intel Thread Director hints try to put light work on small cores and heavy work on big ones. If every core reports the same capacity, pulse shows a single CPU group.",
+		},
+	},
+	{
+		title:       "Logical vs physical cores (SMT / Hyper-Threading)",
+		source:      "sysctl hw.logicalcpu, hw.physicalcpu",
+		linuxSource: "/sys/devices/system/cpu/cpuN/topology/{core_id,physical_package_id}",
+		body: []string{
+			"Simultaneous multithreading lets one physical core run two hardware threads. It duplicates the architectural state (registers, program counter) but shares the execution units and caches. When one thread stalls on a cache miss, the other can use the idle execution units. Two logical CPUs on one core do not give twice the throughput: typically 15–30% more. Apple Silicon has no SMT, so logical and physical counts match. Most x86 server and desktop chips have 2-way SMT.",
+		},
+	},
+	{
+		title:       "Load average is not CPU percentage",
+		source:      "getloadavg(3)",
+		linuxSource: "/proc/loadavg",
+		body: []string{
+			"Load average is an exponentially-damped moving average of the number of threads that are runnable (running or waiting for a core) over 1, 5 and 15 minutes. It measures demand, while CPU% measures how busy the cores were.",
+			"Compare it with your core count: a load of 12 on a 12-core machine means, on average, every core had one thread ready to run. Above that, threads are queueing. pulse turns the number yellow at 70% of the core count and red at 100%.",
+		},
+		linuxBody: []string{
+			"Load average is an exponentially-damped moving average over 1, 5 and 15 minutes of the number of tasks that are runnable or in uninterruptible sleep (state D, usually waiting on disk or NFS). It measures demand, while CPU% measures how busy the cores were.",
+			"Because Linux counts D-state tasks, the load can be high while the CPUs are idle: a hung NFS mount or a saturated disk raises it without using any CPU. Compare it with your core count. pulse turns it yellow at 70% of the core count and red at 100%.",
+		},
+	},
+	{
+		title:       "Per-process CPU% and CPU time",
+		source:      "proc_pidinfo(PROC_PIDTASKALLINFO) → pti_total_user / pti_total_system, mach_timebase_info()",
+		linuxSource: "/proc/[pid]/stat → utime, stime (fields 14–15)",
+		body: []string{
+			"Each process's threads accumulate user and kernel run time. pulse diffs it between samples: 100% means one core's worth of time, so a multithreaded process can show 400% on a 12-core machine.",
+			"A low-level detail: these times are in Mach absolute time units, not nanoseconds. On Intel Macs one unit happens to equal 1 ns. On Apple Silicon it's a 24 MHz tick, so it has to be multiplied by 125/3 (the ratio reported by mach_timebase_info). Forgetting this is a classic bug that under-reports CPU by ~40×.",
+		},
+		linuxBody: []string{
+			"Each process's threads accumulate user and kernel run time. pulse diffs it between samples: 100% means one core's worth of time, so a multithreaded process can exceed 100%.",
+			"A low-level detail: Linux reports these times in clock ticks of USER_HZ, which is 1/100 s on every mainstream architecture. With a 1-second refresh, CPU% therefore moves in steps of about 1%. A process using 0.4% will flicker between 0% and 1%. Longer intervals smooth this out.",
+		},
+	},
+	{
+		title:  "Virtual memory and pages",
+		source: "sysctl hw.pagesize · /sys/devices/system/cpu/cpu0/cache/index0/coherency_line_size",
+		body: []string{
+			"Every process sees its own private virtual address space. The MMU translates virtual addresses to physical ones through page tables, at page granularity, and caches recent translations in the TLB. x86 and most ARM Linux systems use 4 KiB pages, and Apple Silicon uses 16 KiB. Bigger pages mean fewer TLB entries are needed to cover the same memory.",
+			"That is why a process's Virtual size can be hundreds of GiB: it's address space that has been reserved, not RAM that is being used. Physical memory is only assigned when a page is first touched (demand paging).",
+		},
+	},
+	{
+		title:  "Memory categories: App, Wired, Compressed, Cached, Free",
+		os:     "darwin",
+		source: "host_statistics64(HOST_VM_INFO64)",
+		body: []string{
+			"The kernel counts physical pages by state. pulse groups them the way Activity Monitor does:",
+			"App = anonymous pages (heap, stacks) minus purgeable ones. Wired = pinned pages the kernel can never evict (kernel data structures, page tables, buffers being DMA'd). Compressed = RAM occupied by the memory compressor. Cached = file-backed pages plus purgeable memory. These are copies of data that already lives on disk, so the kernel can drop them instantly when needed. Free = truly unused.",
+			"Used = App + Wired + Compressed. A small Free number is normal and healthy: unused RAM is wasted RAM, so macOS fills it with cache. What actually indicates trouble is memory pressure and swap activity.",
+		},
+	},
+	{
+		title:  "Memory categories: Apps, Kernel, zswap, Cache, Free",
+		os:     "linux",
+		source: "/proc/meminfo",
+		body: []string{
+			"Apps = AnonPages: anonymous memory owned by processes (heaps, stacks, private mappings). It can only be freed by swapping it out. Cache = Buffers + Cached + SReclaimable: the page cache of file contents, plus reclaimable kernel caches such as dentries and inodes. This is the \"buff/cache\" column of free(1). The kernel drops it whenever programs need the RAM. zswap = the compressed swap cache, when enabled. Kernel = everything else that isn't free: unreclaimable slab, page tables, kernel stacks, vmalloc, driver memory and reserved regions. Free = MemFree.",
+			"A small Free number is normal: Linux deliberately fills idle RAM with cache. The number to watch is MemAvailable, shown as \"% avail\". It's the kernel's estimate of how much memory could be handed to programs without swapping.",
+		},
+	},
+	{
+		title:  "Memory compression",
+		os:     "darwin",
+		source: "host_statistics64 → compressor_page_count, total_uncompressed_pages_in_compressor",
+		body: []string{
+			"Before writing a page to disk, macOS tries compressing it in RAM (WKdm/LZ4-style algorithms run in microseconds, while an SSD write takes far longer). The Compressor line shows how much data is stored and how much RAM it occupies. For example, 9 GiB → 4 GiB is a 2.2× ratio.",
+			"Compression trades CPU time for memory. Compressions/decompressions per second are another sign of pressure: the kernel is juggling more data than fits in RAM uncompressed.",
+		},
+	},
+	{
+		title:  "Compressed swap: zswap and zram",
+		os:     "linux",
+		source: "/proc/meminfo → Zswap, Zswapped · /proc/vmstat → zswpout, zswpin",
+		body: []string{
+			"zswap sits in front of a swap device. Pages about to be swapped out are compressed into a RAM pool instead, and only the oldest ones overflow to disk. The zswap line shows how much data is stored, how much RAM it occupies, and the ratio. zram is different: it's a compressed RAM disk used as a swap device (common on Fedora, ChromeOS and Android). Its use shows up as swap, not zswap.",
+		},
+	},
+	{
+		title:  "Memory pressure",
+		os:     "darwin",
+		source: "sysctl kern.memorystatus_vm_pressure_level, kern.memorystatus_level",
+		body: []string{
+			"Rather than a raw used-percentage, the kernel publishes its own judgement: Normal, Warning or Critical, plus an estimate of the percentage of memory still available. At Warning, apps are asked to free caches. At Critical, the kernel starts terminating idle processes (jetsam). It is the single best indicator of whether you need more RAM.",
+		},
+	},
+	{
+		title:  "Memory pressure: PSI (Pressure Stall Information)",
+		os:     "linux",
+		source: "/proc/pressure/memory → some avg10",
+		body: []string{
+			"Since kernel 4.20, Linux measures how much time tasks spend stalled waiting for memory: reclaiming pages, thrashing the page cache, or waiting on swap-in. \"some avg10\" is the percentage of the last 10 seconds in which at least one task was stalled. pulse shows Normal below 5%, Warning from 5%, and Critical from 25%. Unlike used-percentage, PSI measures the actual slowdown memory shortage is causing. It's what systemd-oomd and Android's low-memory killer act on.",
+		},
+	},
+	{
+		title:       "Page faults, page-ins, page-outs and swap",
+		source:      "host_statistics64 → faults, pageins, pageouts, swapins, swapouts",
+		linuxSource: "/proc/vmstat → pgfault, pgmajfault, pswpin, pswpout",
+		body: []string{
+			"A page fault happens when a program touches a virtual page that has no valid translation. Most faults are minor: the kernel just maps a zero-filled or already-cached page, which costs about a microsecond. Tens of thousands per second is normal.",
+			"A page-in is a major fault that had to read from disk (for example, loading code from an executable). Page-outs write dirty pages to disk to free RAM. Sustained page-outs and swap-outs mean the working set no longer fits in RAM, and performance drops sharply. See the latency ladder in the System tab: DRAM is ~100 ns, while an SSD access is ~50,000 ns.",
+		},
+		linuxBody: []string{
+			"A page fault happens when a program touches a virtual page that has no valid translation. Most faults are minor: the kernel maps a zero page, a copy-on-write copy, or a page already in the page cache, which costs about a microsecond. Tens of thousands per second is normal.",
+			"pulse shows major faults (pgmajfault) as \"in\": faults that had to wait for disk. It shows swap-outs (pswpout) as \"out\": anonymous pages evicted to swap. Sustained swap-outs mean the working set no longer fits in RAM. See the latency ladder in the System tab: DRAM is ~100 ns, while an SSD access is ~50,000 ns.",
+		},
+	},
+	{
+		title:       "Footprint vs Resident vs Virtual",
+		source:      "proc_pid_rusage(RUSAGE_INFO_V6) → ri_phys_footprint; pti_resident_size; pti_virtual_size",
+		linuxSource: "/proc/[pid]/status → RssAnon, VmSwap · /proc/[pid]/stat → rss, vsize",
+		body: []string{
+			"Virtual is the address space that has been reserved. Resident (RSS) counts pages currently mapped in RAM, including shared libraries that many processes map at the same time, so summing RSS overcounts. Footprint is the kernel's estimate of memory this process is responsible for: its dirty private pages, including those currently compressed or swapped. pulse's MEM column shows footprint, the same figure as Activity Monitor's Memory column.",
+		},
+		linuxBody: []string{
+			"Virtual (VSZ) is the address space that has been reserved. Resident (RSS) counts pages currently in RAM, including file-backed pages such as shared libraries that many processes map at the same time, so summing RSS across processes overcounts. pulse's MEM column shows a private figure instead: RssAnon (anonymous pages in RAM) + VmSwap (anonymous pages swapped out). That's the memory that would actually be freed if the process exited. The most exact metric, PSS from smaps_rollup, is much slower to read for every process.",
+		},
+	},
+	{
+		title:  "IPC: instructions per cycle",
+		os:     "darwin",
+		source: "proc_pid_rusage(RUSAGE_INFO_V6) → ri_instructions, ri_cycles (hardware performance counters)",
+		body: []string{
+			"Every core has performance monitoring counters (PMCs) that count retired instructions and elapsed clock cycles. The kernel saves them on every context switch, so each process gets its own totals. IPC = Δinstructions ÷ Δcycles.",
+			"Modern cores are superscalar and out-of-order: they decode several instructions per cycle and execute independent ones in parallel, so IPC can be well above 1. High IPC (green, 2.5+) means the pipeline is well fed, for example in tight compute loops or compression. Low IPC (below 1) usually means the core is stalled: waiting on cache misses to DRAM, mispredicted branches, or dependency chains. The same code can show very different IPC depending on its memory access pattern, which makes this one of the most useful numbers for learning computer architecture.",
+		},
+	},
+	{
+		title:       "Context switches and system calls",
+		source:      "proc_pidinfo → pti_csw, pti_syscalls_unix, pti_syscalls_mach",
+		linuxSource: "/proc/[pid]/status → voluntary_ctxt_switches, nonvoluntary_ctxt_switches",
+		body: []string{
+			"A system call is a controlled jump from user mode into the kernel (the svc instruction on ARM64) to ask for a service: read a file, allocate memory, send a packet. macOS has two families: BSD (Unix) syscalls and Mach traps/messages.",
+			"A context switch happens when the scheduler takes a core away from one thread and gives it to another. That can be voluntary (the thread blocked on I/O or a lock) or involuntary (its time slice expired). Each switch costs a few microseconds and pollutes caches and TLBs. A very high rate suggests lock contention or an overly chatty I/O pattern.",
+		},
+		linuxBody: []string{
+			"A context switch happens when the scheduler takes a core away from one thread and gives it to another. Linux counts two kinds separately: voluntary switches, where the thread blocked on I/O, a lock or sleep, and nonvoluntary ones, where its time slice ran out or a higher-priority task preempted it. pulse shows their sum. Each switch costs a few microseconds and pollutes caches and TLBs. Many nonvoluntary switches mean CPU contention, and many voluntary ones mean a chatty I/O or locking pattern.",
+			"System calls (syscall on x86-64, svc on ARM64) aren't counted per process by Linux without tracing (perf, strace, eBPF), so pulse doesn't show them on Linux.",
+		},
+	},
+	{
+		title:       "Process states",
+		source:      "proc_bsdinfo.pbi_status + Mach task running-thread count",
+		linuxSource: "/proc/[pid]/stat → state (field 3)",
+		body: []string{
+			"R running: at least one thread is on a core or ready to be. S sleeping: all threads are blocked waiting for something (I/O, a timer, a message). Most processes are asleep almost all the time. T stopped: suspended by a signal (Ctrl-Z, a debugger). Z zombie: the process has exited, but its parent has not yet called wait() to collect its exit status. Only a process-table slot remains. ? unknown: the kernel won't reveal thread state for another user's process unless you are root.",
+		},
+		linuxBody: []string{
+			"R running or runnable. S interruptible sleep: waiting for an event, and wakes up on a signal. D uninterruptible sleep: waiting inside the kernel, usually on disk or network filesystem I/O. It ignores signals, even SIGKILL, until the I/O completes. Many D processes usually mean a struggling disk or a hung NFS mount. T stopped (Ctrl-Z or a debugger). Z zombie: exited, but the parent hasn't called wait() yet. I idle kernel thread.",
+		},
+	},
+	{
+		title:  "Kernel threads",
+		os:     "linux",
+		source: "/proc/[pid]/stat → flags & PF_KTHREAD",
+		body: []string{
+			"Names in [brackets] are kernel threads: tasks that run entirely in kernel space with no user address space, so they use no user memory. All of them descend from kthreadd (PID 2). Examples: kworker/N:M runs deferred work queued by drivers and subsystems. ksoftirqd/N processes soft interrupts such as network packets when they pile up. kswapd0 reclaims memory under pressure. If kswapd is busy, you're short on RAM. jbd2 writes the ext4 journal.",
+		},
+	},
+	{
+		title:  "Signals: SIGTERM vs SIGKILL",
+		source: "kill(2)",
+		body: []string{
+			"x sends SIGTERM, a polite request: the process can catch it, save state, and exit cleanly. X sends SIGKILL, which cannot be caught or ignored: the kernel tears the process down immediately, with no cleanup, flushed buffers or removed temp files. Always try SIGTERM first. You can only signal processes you own unless you run as root.",
+		},
+	},
+	{
+		title:       "Disk I/O: throughput, IOPS and latency",
+		source:      "IOKit IOBlockStorageDriver → Statistics (bytes, operations, total time)",
+		linuxSource: "/proc/diskstats (whole disks only) · /proc/[pid]/io → read_bytes, write_bytes",
+		body: []string{
+			"Three different questions: How much data is moving? (MiB/s). How many separate requests? (IOPS). How long does each one take? (average latency = Δtotal time ÷ Δoperations). Many small random reads can saturate a disk at low MiB/s, while one sequential stream can hit GiB/s with few operations.",
+		},
+		linuxBody: []string{
+			"Three different questions: How much data is moving? (MiB/s). How many separate requests? (IOPS). How long does each one take? (average latency = Δtime spent ÷ Δoperations). Many small random reads can saturate a disk at low MiB/s, while one sequential stream can hit GiB/s with few operations.",
+			"pulse only sums whole physical disks (sda, nvme0n1, vda, mmcblk0). Partitions, LVM/device-mapper, md RAID and loop devices sit on top of them, and counting them too would double-count every byte. A low-level detail: diskstats always counts in 512-byte sectors, whatever the device's real sector size.",
+		},
+	},
+	{
+		title:       "Network counters",
+		source:      "sysctl(CTL_NET, PF_ROUTE, NET_RT_IFLIST2) → if_data64",
+		linuxSource: "/proc/net/dev · /sys/class/net/<if>/{flags,device}",
+		body: []string{
+			"Byte and packet counters for each interface, summed over every interface that is up except loopback (lo0, traffic to yourself). pulse deliberately reads the 64-bit counters: the classic getifaddrs() if_data struct uses 32-bit fields, which wrap around after 4 GiB and make a naive rate calculation go negative.",
+		},
+		linuxBody: []string{
+			"Byte and packet counters for each interface that is up, except loopback (lo). Software interfaces such as docker0, br-*, veth* and virbr* forward traffic that also crosses a physical NIC, so including them would double-count it. pulse ignores interfaces without a hardware device behind them, unless there are no hardware interfaces at all, as inside a container, where eth0 is itself a veth.",
+		},
+	},
+	{
+		title:  "Power",
+		os:     "darwin",
+		source: "proc_pid_rusage(RUSAGE_INFO_V6) → ri_energy_nj",
+		body: []string{
+			"The kernel estimates the energy, in nanojoules, consumed on behalf of each process from per-core energy models and performance counters. Energy ÷ time = power: ΔnJ ÷ Δs × 10⁻⁹ gives watts. Sort by POWER (w) to see what's draining your battery. It's often not the process with the highest CPU%, because work on efficiency cores costs far fewer joules per instruction.",
+		},
+	},
+	{
+		title:       "Why some values show —",
+		source:      "macOS process-inspection privilege checks",
+		linuxSource: "ptrace access mode checks on /proc/[pid]/io and /proc/[pid]/exe",
+		body: []string{
+			"Reading another process's Mach task information requires the same user ID or root. For processes owned by root or system daemons, pulse can still see the name, PID, parent and owner (BSD info is public), but CPU time, memory, threads, I/O and counters are withheld. Run `sudo pulse` to see everything. pulse only reads data and never needs elevated rights for its own operation.",
+		},
+		linuxBody: []string{
+			"Linux is more open than macOS: CPU time, memory, threads, state and the command line of every process are world-readable in /proc. Per-process disk I/O and the executable path are protected by the same check ptrace uses (same user, or CAP_SYS_PTRACE). So other users' processes show — for READ/s and WRITE/s. Run `sudo pulse` to see everything. Kernel threads show — for memory because they have no user address space at all.",
+		},
+	},
+}
+
+func renderLearn(w int, goos string) string {
+	textW := min(w-4, 100)
+	var b strings.Builder
+	b.WriteString(sTitle.Render("Learn") + sMuted.Render(" · what every number means, and where it comes from in the kernel") + "\n\n")
+	first := true
+	for _, t := range topics {
+		if t.os != "" && t.os != goos {
+			continue
+		}
+		src, body := t.source, t.body
+		if goos == "linux" {
+			if t.linuxSource != "" {
+				src = t.linuxSource
+			}
+			if t.linuxBody != nil {
+				body = t.linuxBody
+			}
+		}
+		if !first {
+			b.WriteString("\n" + sFaint.Render("  "+strings.Repeat("─", min(textW, 40))) + "\n\n")
+		}
+		first = false
+		b.WriteString(fg(cAccent).Render("▍") + sBold.Render(t.title) + "\n")
+		b.WriteString("  " + sMuted.Render("source ") + fg(cCyan).Render(src) + "\n")
+		for _, p := range body {
+			b.WriteString("\n")
+			for _, line := range format.Wrap(p, textW) {
+				b.WriteString("  " + sSubtle.Render(line) + "\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+func (m Model) viewLearn(w, h int) string {
+	body := strings.Split(m.learn.View(), "\n")
+	info := sMuted.Render(format.Percent(m.learn.ScrollPercent() * 100))
+	return panel("Learn", info, body, w, h, false)
+}
