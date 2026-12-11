@@ -3,7 +3,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 PREFIX  ?= /usr/local
 
-.PHONY: all build run test race vet fmt check frames screenshots dist test-linux install uninstall clean
+.PHONY: all build run test race vet fmt check frames screenshots hero dist test-linux install uninstall clean
 
 all: check build
 
@@ -33,6 +33,9 @@ frames: ## Print UI frames rendered from the live system (no colours)
 
 screenshots: ## Regenerate docs/*.svg from the built-in demo data
 	PULSE_SCREENSHOTS=$(CURDIR)/docs go test ./internal/ui -run TestScreenshots -count=1 -v | grep wrote
+
+hero: screenshots ## Render docs/hero.png for the README (needs Chrome)
+	./scripts/hero.sh
 
 dist: ## Release binaries: static Linux amd64/arm64 + native macOS
 	mkdir -p dist

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- Template for docs/hero.png: the Overview screenshot on a backdrop.
+     Rendered by scripts/hero.sh (make hero) with headless Chrome, which
+     crops the 1360x1000 scene from the top of a taller page. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1360px; height: 1200px; overflow: hidden; background: #1b2240; }
+  .scene {
+    position: absolute; top: 0; left: 0;
+    width: 1360px; height: 1000px;
+    display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(1000px 700px at 15% 10%, rgba(122,162,247,.55), transparent 60%),
+      radial-gradient(900px 700px at 90% 95%, rgba(187,154,247,.55), transparent 60%),
+      linear-gradient(135deg, #1b2240 0%, #241d3d 100%);
+  }
+  img {
+    width: 1180px;
+    border-radius: 12px;
+    box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+  }
+</style>
+</head>
+<body><div class="scene"><img src="../docs/overview.svg" alt=""></div></body>
+</html>

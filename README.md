@@ -11,13 +11,13 @@ Every number comes straight from the kernel, with a note on what it means in com
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-7aa2f7)
 [![License: MIT](https://img.shields.io/badge/license-MIT-9ece6a)](LICENSE)
 
-<img src="docs/overview.svg" alt="pulse overview: CPU clusters, memory, network, disk and top processes" width="100%">
+<img src="docs/hero.png" alt="pulse overview: CPU clusters, memory, network, disk and top processes" width="100%">
 
 </div>
 
 pulse is in the spirit of `htop` and `mactop`, but built for people who want to understand the machine, not only watch it. It never parses the output of `ps`, `vm_stat`, `free` or `top`. On macOS it calls Mach, libproc, sysctl and IOKit directly; on Linux it reads `/proc` and `/sys`. A built-in **Learn** view and the [data-source tables](#where-every-number-comes-from) below say where each value comes from.
 
-> Screenshots are rendered from pulse's built-in demo data (`make screenshots`), not from a real machine.
+> Screenshots are rendered from pulse's built-in demo data (`make screenshots`, `make hero`), not from a real machine.
 
 ## Highlights
 
@@ -190,6 +190,7 @@ make check            # gofmt + vet + tests
 make race             # tests under the race detector
 make frames           # print real UI frames rendered from your machine
 make screenshots      # regenerate docs/*.svg from the demo data
+make hero             # render docs/hero.png, the README banner (needs Chrome)
 make test-linux       # full suite + live frames on a Linux kernel, in Docker
 make dist             # release binaries into dist/
 ```

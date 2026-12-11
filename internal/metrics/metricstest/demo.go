@@ -87,12 +87,15 @@ func (d *Demo) CPUTicks() ([]metrics.CPUTicks, error) {
 	d.step++
 	t := d.t()
 	build := 0.5 + 0.5*math.Max(0, wave(t, 140, -0.6)) // a compile job ramps up and down
+	// Compile units start and finish every few seconds, so load comes in
+	// bursts on top of the slow ramp.
+	bursts := 0.22*burst(t, 19, 0.3) + 0.14*burst(t, 11, 2.1) + 0.08*wave(t, 7, 0)
 	for i := range d.ticks {
 		var busy float64
 		if i < 4 { // efficiency: steady background work
 			busy = 0.34 + 0.12*wave(t, 23, float64(i)) + 0.18*burst(t, 37, float64(i))
 		} else { // performance: the build fans out across cores
-			busy = build*(0.55+0.25*wave(t, 11, float64(i)*0.7)) + 0.06
+			busy = build*(0.55+0.25*wave(t, 11, float64(i)*0.7)) + 0.06 + bursts
 			if i >= 11 {
 				busy *= 0.35
 			}

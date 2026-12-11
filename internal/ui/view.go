@@ -305,12 +305,15 @@ func (m Model) coresPerRow(cpuW int) int {
 	return max(1, (avail+coreGapW)/(coreCellW+coreGapW))
 }
 
+// coreRowCount is how many rows the core strips take, including the blank
+// row between consecutive strips: each core's slot fills its whole cell, so
+// without a gap the strips of adjacent rows would run into each other.
 func (m Model) coreRowCount(cpuW int) int {
 	per, rows := m.coresPerRow(cpuW), 0
 	for _, c := range m.info.Clusters {
 		rows += max(1, (len(c.CPUs)+per-1)/per)
 	}
-	return rows
+	return max(0, 2*rows-1)
 }
 
 const (

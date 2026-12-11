@@ -81,6 +81,9 @@ func (m Model) cpuPanel(l ovLayout, w, h int) string {
 			avg = s.Clusters[ci].Busy()
 		}
 		for r := 0; r == 0 || r*per < len(c.CPUs); r++ {
+			if ci > 0 || r > 0 {
+				body = append(body, "") // keep strips from touching
+			}
 			var line strings.Builder
 			if r == 0 {
 				line.WriteString(fg(clusterColor(ci)).Render(fit(c.Name, nameW)) + "  " +
