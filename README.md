@@ -24,10 +24,13 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 - **Real CPU topology.** Cores are grouped by cluster (Efficiency, Performance, Super…) as the hardware reports them, not assumed. User time and kernel time are shown separately.
 - **Memory as the OS sees it.** App / Wired / Compressed / Cached / Free on macOS, and Apps / Kernel / zswap / Cache / Free on Linux. Also compression ratio, swap, paging rates, and the kernel's own *memory pressure* verdict.
 - **Hardware counters per process.** **IPC** (instructions per cycle) shows whether a program keeps the core busy or stalls on memory. **Power in watts** per process is shown too (macOS).
+- **Measured power and GPU.** Whole-machine watts from the SMC and per-domain energy from IOReport on macOS, without root; RAPL package power and AMD GPU load on Linux.
+- **Container-aware.** Inside Docker or Kubernetes, pulse shows usage against the cgroup's memory and CPU limits, CPU throttling and the allowed cores, not the host's totals.
+- **Record, replay, export.** Record a session and replay it later at any speed, stream JSON lines, or serve Prometheus metrics.
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.
 - **One tab per resource, like Activity Monitor.** Memory, Energy, Disk and Network each explain their resource and rank every process by it.
-- **Light on resources.** One sample of ~770 processes takes ~3 ms; a frame renders in ~1.5 ms.
-- **Adapts to any terminal** from 70×20 to ultrawide, with mouse support and a `--json` mode for scripts.
+- **Light on resources.** One live sample of ~800 processes takes ~1.1 ms (about 0.1% of one core at a 1 s refresh); a frame renders in under 1 ms, and still in ~1.2 ms with 5,000 processes in tree view.
+- **Adapts to any terminal** from 70×20 to ultrawide, with mouse support, dark, light, colour-blind-safe and monochrome themes, and `NO_COLOR` support.
 
 <table>
 <tr>
@@ -61,19 +64,35 @@ chmod +x pulse-darwin-arm64 && mv pulse-darwin-arm64 /usr/local/bin/pulse
 
 ```sh
 git clone git@github.com:arthurdaquinosilva/pulse.git && cd pulse
-make install          # → /usr/local/bin/pulse   (PREFIX=~/.local to change)
+make install          # → /usr/local/bin/pulse and its man page   (PREFIX=~/.local to change)
 ```
+
+Shell completions: `source <(pulse completion bash)`, `pulse completion zsh > "${fpath[1]}/_pulse"`, or `pulse completion fish > ~/.config/fish/completions/pulse.fish`.
 
 The Linux binaries are a single static file with no dependencies. Copy one to any server and run it.
 
 ## Usage
 
 ```sh
-pulse                 # interactive UI, 1 s refresh
-pulse -i 500ms        # faster refresh (minimum 250ms)
-pulse --json | jq .snapshot.memory
-sudo pulse            # also show CPU/memory of other users' processes (macOS)
+pulse                          # interactive UI, 1 s refresh
+pulse -i 500ms --tab memory    # faster refresh (minimum 250ms), open on the Memory tab
+pulse --theme light            # also: colorblind, mono (the default under NO_COLOR)
+sudo pulse                     # other users' processes in full (macOS), RAPL power (Linux)
+
+pulse --json | jq .snapshot.memory                          # one snapshot
+pulse --json --stream -i 2s | jq -c '.snapshot.cpu.total'   # a JSON line per interval
+
+pulse record -d 1h -i 2s night.pulse     # record without the UI…
+pulse replay --speed 32 night.pulse      # …and watch it back later
+pulse serve --top 10                     # Prometheus metrics on 127.0.0.1:9842/metrics
+pulse doctor                             # what works on this machine, and why not
 ```
+
+`pulse doctor` shows which metrics work on your machine and why the others don't. The JSON output and the
+Prometheus metrics are documented field by field, with a compatibility promise, in [docs/json.md](docs/json.md) and
+[docs/metrics.md](docs/metrics.md).
+
+pulse remembers the view, sort, tree mode and interval between runs. To pin settings instead, run `pulse config --init` and edit `~/.config/pulse/config.toml`; `pulse config` shows where everything lives. Precedence: defaults, then the last session, then the config file, then flags. See `man pulse` for everything.
 
 | Key | Action |
 |---|---|
@@ -85,7 +104,7 @@ sudo pulse            # also show CPU/memory of other users' processes (macOS)
 | `c m w i d T p n` | sort by CPU, memory, power\*, IPC\*, disk, CPU time, PID, name (press again to reverse) |
 | `t` · `u` | tree view · only my processes |
 | `x` · `X` | SIGTERM · SIGKILL (asks for confirmation) |
-| `space` · `+` `-` | pause · change refresh interval |
+| `space` · `+` `-` | pause · change refresh interval (replay: speed) |
 | `?` · `q` | help · quit |
 
 \* macOS only. The help screen and footer show only the keys your platform supports.
@@ -100,6 +119,9 @@ sudo pulse            # also show CPU/memory of other users' processes (macOS)
 | Memory | App · Wired · Compressed · Cached · Free | Apps · Kernel · zswap · Cache · Free |
 | Memory pressure | kernel's Normal / Warning / Critical | PSI (`/proc/pressure/memory`) |
 | Per-process IPC & power | ✅ hardware counters, energy | — (columns hidden; Energy tab ranks by CPU time) |
+| Machine power | ✅ SMC + IOReport, no root | RAPL (root on most distributions) |
+| GPU load | ✅ Apple and other IOAccelerator GPUs | AMD (`amdgpu`) |
+| Container limits | — | ✅ cgroup v1 and v2, CPU affinity |
 | Other users' processes without root | name / PID / owner only | everything except disk I/O and executable path |
 
 Linux works on bare metal, in VMs and inside containers.
@@ -145,6 +167,9 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Network | `sysctl NET_RT_IFLIST2` (64-bit `if_data64` counters) |
 | Disk I/O | IOKit `IOBlockStorageDriver` → `Statistics` |
 | Volumes | `getfsstat(2)` |
+| Whole-machine power | AppleSMC key `PSTR` |
+| Power per domain (CPU, GPU, ANE, DRAM) | IOReport `Energy Model` channels (private framework) |
+| GPU utilisation and memory | IOKit `IOAccelerator` → `PerformanceStatistics` |
 
 </details>
 
@@ -167,6 +192,10 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Network | `/proc/net/dev` + `/sys/class/net/<if>/{flags,device}` |
 | Disk I/O | `/proc/diskstats` (whole physical disks only) |
 | Volumes | `/proc/self/mounts` + `statfs(2)` |
+| Container limits | `/proc/self/cgroup` → `memory.max`/`memory.limit_in_bytes`, `cpu.max`/`cpu.cfs_quota_us`, `cpu.stat`, `memory.stat` |
+| Allowed CPUs | `sched_getaffinity(2)` |
+| CPU package power | `/sys/class/powercap/intel-rapl:*/energy_uj` |
+| GPU utilisation | `/sys/class/drm/cardN/device/gpu_busy_percent` |
 
 </details>
 
@@ -181,6 +210,9 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 - **`/proc/[pid]/stat` command names may contain spaces and `)`.** pulse parses from the *last* `)`, and recovers names truncated to 15 characters from `argv[0]`.
 - **Double counting.** Partitions, device-mapper, md and loop devices sit on top of physical disks, and bridges and veths on top of physical NICs. pulse sums only the physical layer.
 - **iowait is idle time,** not busy time: the core was free to run something else.
+- **Containers see the host's `/proc/meminfo`.** A container capped at 512 MiB on a 64 GiB host looks nearly empty to tools that only read `/proc`. pulse walks its cgroup path and uses the tightest limit along it, and counts the working set (usage minus inactive file cache), as `docker stats` does.
+- **RAPL counters wrap** every few minutes under load, at `max_energy_range_uj`. pulse detects the wrap and keeps a 64-bit total.
+- **SMC structs are 80 bytes, not what the headers suggest.** The `AppleSMC` user client takes a fixed-layout struct; one byte of padding off and every call fails quietly.
 - **Bubble Tea v1 probes the terminal's background colour in `init()`** and can stall 5 s on terminals that never reply. `internal/termsetup` turns the probe off, relying on Go's spec-defined package init order.
 
 ## Development
@@ -188,20 +220,29 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 ```sh
 make check            # gofmt + vet + tests
 make race             # tests under the race detector
+make lint vuln        # staticcheck and govulncheck
+make fuzz             # fuzz every parser (FUZZTIME=30s each)
+make bench            # sampler and UI benchmarks at 800 and 5000 processes
+make overhead         # pulse's own CPU cost on your machine
+make probe-check      # macOS: the C probe under ASan/UBSan, plus Mach port and heap leak checks
 make frames           # print real UI frames rendered from your machine
 make screenshots      # regenerate docs/*.svg from the demo data
 make hero             # render docs/hero.png, the README banner (needs Chrome)
-make test-linux       # full suite + live frames on a Linux kernel, in Docker
+make test-linux       # full suite + live frames on a Linux kernel, then cgroup limits in a capped container (Docker)
 make dist             # release binaries into dist/
 ```
 
 - The Linux `Source` reads every path under a configurable root. Its tests run the real implementation against fake `/proc` and `/sys` trees (Intel hybrid, homogeneous, kernel threads, D-state processes, virtual NICs), so they pass on macOS too.
 - `internal/ui/render_test.go` renders every view at sizes from 70×20 to 220×60. It checks that each frame exactly fills the terminal, with no overflowing or missing lines.
-- CI runs on macOS, Linux x86-64 and Linux arm64, and cross-compiles for riscv64.
+- Every procfs/sysfs parser, `kern.procargs2` and the SVG renderer has a fuzz target, since process names and command lines are chosen by other users.
+- CI runs on macOS, Linux x86-64 and Linux arm64, and cross-compiles for riscv64. It also runs staticcheck, govulncheck, short fuzzing (longer weekly), the probe sanitizer check and the container test.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Roadmap
 
-- **GPU, Neural Engine and whole-chip power.** On macOS this needs Apple's private IOReport framework (what `mactop` and `powermetrics` use). On Linux the equivalents are RAPL (`/sys/class/powercap`) and per-vendor GPU interfaces.
+- **CPU and Neural Engine power on newer Macs.** On the M6 with macOS 27, IOReport publishes only GPU energy to unprivileged processes, so pulse shows the SMC whole-machine figure with the GPU as its one known part.
+- **Intel and NVIDIA GPUs on Linux** (perf events and NVML).
 - **Per-process IPC on Linux** via `perf_event_open(2)`, subject to `perf_event_paranoid`.
 - **Windows and BSD** are not supported. pulse exits with a clear error there.
 
