@@ -97,6 +97,12 @@ func TestFramesFitTerminal(t *testing.T) {
 				"filter":     press(m, "2", "/", "p", "r", "o"),
 				"filternone": press(m, "2", "/", "z", "z", "z", "enter"),
 				"confirm":    press(m, "x"),
+				"memory":     press(m, "5"),
+				"energy":     press(m, "6"),
+				"disk":       press(m, "7"),
+				"network":    press(m, "8"),
+				"memdetail":  press(m, "5", "down", "enter"),
+				"disktree":   press(m, "7", "t"),
 			}
 			for name, v := range views {
 				checkFrame(t, fmt.Sprintf("%s/%s@%dx%d", osName, name, w, h), v.View(), w, h)
@@ -161,6 +167,53 @@ func TestCommandParts(t *testing.T) {
 		p := &metrics.Process{Command: c.cmd, Path: c.path, Name: c.name}
 		if n, a := commandParts(p); n != c.wantName || a != c.wantArgs {
 			t.Errorf("commandParts(%q) = %q, %q; want %q, %q", c.cmd, n, a, c.wantName, c.wantArgs)
+		}
+	}
+}
+
+// Resource tabs keep their own table: switching to one and back must not
+// disturb the Overview/Processes sort or selection.
+func TestResourceTabsKeepOwnTables(t *testing.T) {
+	m := newTestModel(t, 160, 48)
+	m = press(m, "2", "down", "down", "n") // select a row, sort by name
+	pid, sortKey := m.table.selPID, m.table.sort
+	m = press(m, "5")
+	if m.table.sort != sortMem {
+		t.Fatalf("memory tab sorts by %v, want memory", m.table.sort)
+	}
+	m = press(m, "6")
+	if m.table.sort != sortPower {
+		t.Fatalf("energy tab sorts by %v, want power", m.table.sort)
+	}
+	m = press(m, "7", "2")
+	if m.table.sort != sortKey || m.table.selPID != pid {
+		t.Fatalf("processes table changed: sort %v sel %d, want %v %d", m.table.sort, m.table.selPID, sortKey, pid)
+	}
+}
+
+func TestLinuxEnergyFallsBackToCPUTime(t *testing.T) {
+	m := newTestModelFrom(t, metricstest.NewLinux(), 160, 48)
+	m = press(m, "6")
+	if m.table.sort != sortTime {
+		t.Fatalf("linux energy tab sorts by %v, want CPU time", m.table.sort)
+	}
+	if strings.Contains(m.View(), "POWER") {
+		t.Fatal("linux energy tab shows a POWER column")
+	}
+}
+
+// Every tab must stay clickable at every width, including the short labels.
+func TestTabClicksMatchLabels(t *testing.T) {
+	for _, w := range []int{70, 90, 120, 200} {
+		m := newTestModel(t, w, 30)
+		for i, sp := range tabLayout(w) {
+			if got, ok := m.tabAt(sp.x); !ok || int(got) != i {
+				t.Errorf("w=%d: click on %q selects %d, want %d", w, sp.label, got, i)
+			}
+		}
+		last := tabLayout(w)[numTabs-1]
+		if end := last.x + width(last.label) + headerStatusMin; end > w+1 && w >= 90 {
+			t.Errorf("w=%d: tabs end at %d, leaving no room for status", w, end)
 		}
 	}
 }

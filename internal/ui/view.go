@@ -50,6 +50,14 @@ func (m Model) View() string {
 			body = m.viewSystem(bw, bodyH)
 		case tabLearn:
 			body = m.viewLearn(bw, bodyH)
+		case tabMemory:
+			body = m.viewMemory(bw, bodyH)
+		case tabEnergy:
+			body = m.viewEnergy(bw, bodyH)
+		case tabDisk:
+			body = m.viewDisk(bw, bodyH)
+		case tabNetwork:
+			body = m.viewNetwork(bw, bodyH)
 		}
 	}
 
@@ -74,19 +82,44 @@ const logoText = "◆ pulse"
 // tabStart is the column where the first tab label begins.
 var tabStart = 1 + width(logoText) + 4
 
-const tabGap = 3
+// headerStatusMin is the room kept for the live indicator on the right.
+const headerStatusMin = 14
 
-func tabLabel(i int) string { return tabNames[i] }
+// tabSpan is one tab's label and where it sits on the header row.
+type tabSpan struct {
+	label string
+	x     int
+}
+
+// tabLayout places the tab labels for a terminal w cells wide, falling back
+// to short labels and tighter gaps when the full names do not fit. Header,
+// underline and mouse hit-testing all use it, so they always agree.
+func tabLayout(w int) []tabSpan {
+	try := func(names []string, gap int) ([]tabSpan, bool) {
+		spans := make([]tabSpan, len(names))
+		x := tabStart
+		for i, n := range names {
+			spans[i] = tabSpan{n, x}
+			x += width(n) + gap
+		}
+		return spans, x-gap+headerStatusMin <= w
+	}
+	if spans, ok := try(tabNames[:], 3); ok {
+		return spans
+	}
+	if spans, ok := try(tabNames[:], 2); ok {
+		return spans
+	}
+	spans, _ := try(tabShort[:], 2)
+	return spans
+}
 
 // tabAt maps a mouse x position on the header row to a tab.
-func tabAt(x int) (tab, bool) {
-	pos := tabStart
-	for i := range tabNames {
-		w := width(tabLabel(i))
-		if x >= pos-1 && x < pos+w+1 {
+func (m Model) tabAt(x int) (tab, bool) {
+	for i, s := range tabLayout(m.w) {
+		if x >= s.x-1 && x < s.x+width(s.label)+1 {
 			return tab(i), true
 		}
-		pos += w + tabGap
 	}
 	return 0, false
 }
@@ -100,16 +133,16 @@ func (m Model) activeTab() int {
 
 func (m Model) viewHeader() string {
 	var b strings.Builder
-	b.WriteString(" " + fg(cAccent).Bold(true).Render(logoText) + strings.Repeat(" ", tabStart-1-width(logoText)))
-	for i := range tabNames {
-		if i > 0 {
-			b.WriteString(strings.Repeat(" ", tabGap))
-		}
+	b.WriteString(" " + fg(cAccent).Bold(true).Render(logoText))
+	pos := 1 + width(logoText)
+	for i, sp := range tabLayout(m.w) {
+		b.WriteString(strings.Repeat(" ", sp.x-pos))
 		if i == m.activeTab() {
-			b.WriteString(sBold.Render(tabLabel(i)))
+			b.WriteString(sBold.Render(sp.label))
 		} else {
-			b.WriteString(sMuted.Render(tabLabel(i)))
+			b.WriteString(sMuted.Render(sp.label))
 		}
+		pos = sp.x + width(sp.label)
 	}
 
 	dot := sFaint.Render("  ·  ")
@@ -136,14 +169,12 @@ func (m Model) viewHeader() string {
 // viewRule is a faint full-width rule with an accent underline beneath the
 // active tab.
 func (m Model) viewRule() string {
-	pos, active := tabStart, m.activeTab()
+	active := m.activeTab()
 	if active < 0 {
 		return sFaint.Render(strings.Repeat("─", m.w))
 	}
-	for i := 0; i < active; i++ {
-		pos += width(tabLabel(i)) + tabGap
-	}
-	aw := width(tabLabel(active))
+	sp := tabLayout(m.w)[active]
+	pos, aw := sp.x, width(sp.label)
 	return sFaint.Render(strings.Repeat("─", pos-1)) +
 		fg(cAccent).Render(strings.Repeat("━", aw+2)) +
 		sFaint.Render(strings.Repeat("─", max(0, m.w-pos-1-aw)))
@@ -189,7 +220,7 @@ func (m Model) viewFooter() string {
 		hints = []string{hint("esc", "back"), hint("x", "terminate"), hint("X", "kill"), hint("space", "pause")}
 	case m.tab == tabLearn:
 		hints = []string{hint("↑↓", "scroll"), hint("tab", "next view"), hint("?", "help"), hint("q", "quit")}
-	case m.tab == tabSystem:
+	case m.tab == tabSystem || m.tab == tabNetwork:
 		hints = []string{hint("tab", "next view"), hint("space", "pause"), hint("?", "help"), hint("q", "quit")}
 	default:
 		hints = []string{hint("↑↓", "select"), hint("enter", "details"), hint("/", "filter"),
@@ -340,6 +371,11 @@ func (m Model) tableGeometry() (top, rows int) {
 		head := tableHead(true)
 		return chromeTop + 2 + head, max(0, cardBody(bodyH)-head)
 	}
+	if isResourceTab(m.tab) {
+		topH, tableH := m.resourceLayout(m.w-2, bodyH)
+		head := tableHead(false)
+		return chromeTop + topH + gapY + 2 + head, max(0, cardBody(tableH)-head)
+	}
 	l := m.overviewLayout(m.w-2, bodyH)
 	cardTop := chromeTop + l.topH + gapY
 	if l.ioH > 0 {
@@ -369,12 +405,13 @@ func (m Model) renderTable(title, info string, ids []colID, w, h int, toolbar st
 		body = append(body, toolbar, "")
 	}
 	body = append(body, renderTableHeader(cols, &t))
+	sc := scaleOf(t.rows)
 	for i := 0; i < rows; i++ {
 		idx := t.offset + i
 		if idx >= len(t.rows) {
 			break
 		}
-		body = append(body, renderRow(t.rows[idx], cols, idx == t.cursor, inner, compact))
+		body = append(body, renderRow(t.rows[idx], cols, idx == t.cursor, inner, compact, sc))
 	}
 	if len(t.rows) == 0 {
 		msg := "no processes"
@@ -407,7 +444,7 @@ func (m Model) supportedColumns(ids []colID) []colID {
 	caps := m.info.Caps
 	out := make([]colID, 0, len(ids))
 	for _, id := range ids {
-		if (id == colIPC && !caps.ProcCounters) || (id == colPower && !caps.ProcEnergy) {
+		if (id == colIPC && !caps.ProcCounters) || ((id == colPower || id == colPowerBar) && !caps.ProcEnergy) {
 			continue
 		}
 		out = append(out, id)

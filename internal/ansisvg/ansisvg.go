@@ -284,7 +284,8 @@ func graphCells(grid [][]cell, y int) []bool {
 		}
 		j, graph := x, false
 		for ; j < len(row) && isLower(row[j].r); j++ {
-			graph = graph || row[j].r != 0x2588 || inGraphColumn(grid, y, j)
+			graph = graph || row[j].r != 0x2588 || inGraphColumn(grid, y, j) ||
+				isLower(at(grid, y-1, j)) || isLower(at(grid, y+1, j))
 		}
 		// A bar ends in a fractional left block or its empty track (─),
 		// even when it sits right under a graph whose columns it would

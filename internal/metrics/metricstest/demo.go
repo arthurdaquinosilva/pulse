@@ -113,6 +113,7 @@ func (d *Demo) VM() (metrics.VMStats, error) {
 	const page = 16384
 	gib := func(g float64) uint64 { return uint64(g * (1 << 30) / page) }
 	v := d.vm
+	v.PressureAvailable = int(58 + 6*wave(t, 90, 0.5) + 3*wave(t, 23, 1))
 	v.Internal = gib(10.4 + 0.6*wave(t, 90, 0) + 0.4*wave(t, 31, 1))
 	v.Purgeable = gib(0.3)
 	v.Wired = gib(3.1)

@@ -57,8 +57,12 @@ func TestGraphVersusBar(t *testing.T) {
 	if got := graphCells(g, 3); !got[2] {
 		t.Errorf("a run with a capped column is graph throughout: %v", got)
 	}
-	bars := parse("CPU%\n████\n███ ")
-	if got := graphCells(bars, 2); got[0] {
-		t.Errorf("stacked full bars are bars: %v", got)
+	peakCol := parse("   █\n▂▄██")
+	if got := graphCells(peakCol, 0); !got[3] {
+		t.Errorf("a column at 100%% is graph: %v", got)
+	}
+	lone := parse("x\n████\nx")
+	if got := graphCells(lone, 1); got[0] {
+		t.Errorf("a lone row of full blocks is a bar: %v", got)
 	}
 }

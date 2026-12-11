@@ -64,6 +64,10 @@ func TestScreenshots(t *testing.T) {
 		{"details.svg", "pulse — process details", []string{"2", "enter"}},
 		{"system.svg", "pulse — system", []string{"3"}},
 		{"learn.svg", "pulse — learn", []string{"4"}},
+		{"memory.svg", "pulse — memory", []string{"5"}},
+		{"energy.svg", "pulse — energy", []string{"6"}},
+		{"disk.svg", "pulse — disk", []string{"7"}},
+		{"network.svg", "pulse — network", []string{"8"}},
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

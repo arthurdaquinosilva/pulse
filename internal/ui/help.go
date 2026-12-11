@@ -15,6 +15,7 @@ type bindingGroup struct {
 var helpGroups = []bindingGroup{
 	{"General", []binding{
 		{"1 2 3 4", "Overview · Processes · System · Learn", ""},
+		{"5 6 7 8", "Memory · Energy · Disk · Network", ""},
 		{"tab ←/→", "next / previous view", ""},
 		{"space", "pause / resume sampling", ""},
 		{"+ / -", "slower / faster refresh", ""},

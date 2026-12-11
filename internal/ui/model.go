@@ -21,10 +21,38 @@ const (
 	tabProcesses
 	tabSystem
 	tabLearn
+	tabMemory
+	tabEnergy
+	tabDisk
+	tabNetwork
 	numTabs
 )
 
-var tabNames = [...]string{"Overview", "Processes", "System", "Learn"}
+var tabNames = [...]string{"Overview", "Processes", "System", "Learn", "Memory", "Energy", "Disk", "Network"}
+
+// tabShort are the labels used when the full names do not fit the header.
+var tabShort = [...]string{"Over", "Proc", "Sys", "Learn", "Mem", "Energy", "Disk", "Net"}
+
+// Process tables. Overview and Processes share one table, so a selection
+// carries between them; the resource tabs each keep their own, opened
+// sorted by the resource they are about.
+const noTable = -1
+
+func tableGroup(t tab) int {
+	switch t {
+	case tabOverview, tabProcesses:
+		return 0
+	case tabMemory:
+		return 1
+	case tabEnergy:
+		return 2
+	case tabDisk:
+		return 3
+	}
+	return noTable
+}
+
+var groupSort = map[int]sortKey{0: sortCPU, 1: sortMem, 2: sortPower, 3: sortDisk}
 
 var intervals = []time.Duration{
 	250 * time.Millisecond, 500 * time.Millisecond, time.Second,
@@ -64,7 +92,9 @@ type Model struct {
 	confirm    *killRequest
 	filtering  bool
 	filterIn   textinput.Model
-	table      procTable
+	table      procTable         // the table of the current group
+	tableGrp   int               // which group table holds
+	tables     map[int]procTable // the other groups' tables, parked
 	learn      viewport.Model
 	learnWidth int
 
@@ -78,6 +108,11 @@ type Model struct {
 	clusterHist      []*ring
 	detailHist       *ring
 	detailHistPID    int
+
+	pressHist *ring   // memory pressure: 1 − available fraction
+	swapHist  *ring   // swap used, bytes
+	powerHist *ring   // summed per-process power, watts
+	energyJ   float64 // energy summed over all processes since pulse started
 }
 
 // New builds the model. The sampler must already be primed.
@@ -107,6 +142,10 @@ func New(s *metrics.Sampler, opts Options) Model {
 		readHist:   newRing(historyLen),
 		wrHist:     newRing(historyLen),
 		detailHist: newRing(historyLen),
+		tables:     map[int]procTable{},
+		pressHist:  newRing(historyLen),
+		swapHist:   newRing(historyLen),
+		powerHist:  newRing(historyLen),
 	}
 	for range info.Clusters {
 		m.clusterHist = append(m.clusterHist, newRing(historyLen))
@@ -195,6 +234,18 @@ func (m *Model) apply(s *metrics.Snapshot) {
 	m.txHist.push(s.Network.TxBps)
 	m.readHist.push(s.Disk.ReadBps)
 	m.wrHist.push(s.Disk.WriteBps)
+	if s.Memory.PressureAvailable >= 0 {
+		m.pressHist.push(1 - float64(s.Memory.PressureAvailable)/100)
+	} else {
+		m.pressHist.push(s.Memory.UsedFraction())
+	}
+	m.swapHist.push(float64(s.Memory.SwapUsed))
+	watts := 0.0
+	for i := range s.Processes {
+		watts += s.Processes[i].PowerW
+	}
+	m.powerHist.push(watts)
+	m.energyJ += watts * s.Interval.Seconds()
 	for i, l := range s.CPU.Clusters {
 		if i < len(m.clusterHist) {
 			m.clusterHist[i].push(l.Busy())
@@ -252,6 +303,20 @@ func (m *Model) switchTab(t tab) {
 	m.tab = (t + numTabs) % numTabs
 	m.showHelp = false
 	m.detailPID = 0
+	if g := tableGroup(m.tab); g != noTable && g != m.tableGrp {
+		m.tables[m.tableGrp] = m.table
+		if saved, ok := m.tables[g]; ok {
+			m.table = saved
+		} else {
+			m.table = newProcTable(m.table.myUID)
+			m.table.sort = groupSort[g]
+			if g == tableGroup(tabEnergy) && !m.info.Caps.ProcEnergy {
+				m.table.sort = sortTime // no per-process energy: rank by CPU time
+			}
+		}
+		m.tableGrp = g
+		m.rebuildTable()
+	}
 }
 
 func (m *Model) changeInterval(dir int) {
@@ -267,7 +332,7 @@ func (m *Model) changeInterval(dir int) {
 }
 
 func (m Model) tableVisible() bool {
-	return (m.tab == tabOverview || m.tab == tabProcesses) && !m.showHelp && m.detailPID == 0
+	return tableGroup(m.tab) != noTable && !m.showHelp && m.detailPID == 0
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -324,7 +389,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?", "h":
 		m.showHelp = !m.showHelp
 		return m, nil
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		m.switchTab(tab(key[0] - '1'))
 		return m, nil
 	case "tab", "right":
@@ -528,7 +593,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseButtonLeft:
 		if msg.Y <= 1 { // header row or the tab underline
-			if t, ok := tabAt(msg.X); ok {
+			if t, ok := m.tabAt(msg.X); ok {
 				m.switchTab(t)
 			}
 			return m, nil

@@ -25,6 +25,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 - **Memory as the OS sees it.** App / Wired / Compressed / Cached / Free on macOS, and Apps / Kernel / zswap / Cache / Free on Linux. Also compression ratio, swap, paging rates, and the kernel's own *memory pressure* verdict.
 - **Hardware counters per process.** **IPC** (instructions per cycle) shows whether a program keeps the core busy or stalls on memory. **Power in watts** per process is shown too (macOS).
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.
+- **One tab per resource, like Activity Monitor.** Memory, Energy, Disk and Network each explain their resource and rank every process by it.
 - **Light on resources.** One sample of ~770 processes takes ~3 ms; a frame renders in ~1.5 ms.
 - **Adapts to any terminal** from 70×20 to ultrawide, with mouse support and a `--json` mode for scripts.
 
@@ -36,6 +37,14 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 <tr>
 <td width="50%"><img src="docs/system.svg" alt="System view with CPU topology and memory hierarchy"><br><sub><b>System</b>: per-cluster caches and live core load, plus a memory-hierarchy latency ladder ("if one cycle took one second").</sub></td>
 <td width="50%"><img src="docs/learn.svg" alt="Learn view glossary"><br><sub><b>Learn</b>: what each metric means, why it behaves as it does, and which kernel interface it comes from.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/memory.svg" alt="Memory tab"><br><sub><b>Memory</b>: what each category means, pressure history, swap, compression and paging, with processes ranked by memory.</sub></td>
+<td width="50%"><img src="docs/energy.svg" alt="Energy tab"><br><sub><b>Energy</b>: total power, energy used, the top consumers, and processes ranked by watts (macOS).</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/disk.svg" alt="Disk tab"><br><sub><b>Disk</b>: throughput, IOPS, latency and bytes per operation, volume usage, and processes ranked by disk I/O.</sub></td>
+<td width="50%"><img src="docs/network.svg" alt="Network tab"><br><sub><b>Network</b>: throughput, packet rates and average packet size, and every interface.</sub></td>
 </tr>
 </table>
 
@@ -69,6 +78,7 @@ sudo pulse            # also show CPU/memory of other users' processes (macOS)
 | Key | Action |
 |---|---|
 | `1` `2` `3` `4` / `tab` | Overview · Processes · System · Learn |
+| `5` `6` `7` `8` | Memory · Energy · Disk · Network |
 | `↑↓` `j k` `pgup pgdn` `g G` | move selection |
 | `enter` | live process details |
 | `/` · `esc` | filter · clear / back |
@@ -89,7 +99,7 @@ sudo pulse            # also show CPU/memory of other users' processes (macOS)
 | Core types | clusters from the device tree | Intel hybrid P/E · ARM big.LITTLE · otherwise one group |
 | Memory | App · Wired · Compressed · Cached · Free | Apps · Kernel · zswap · Cache · Free |
 | Memory pressure | kernel's Normal / Warning / Critical | PSI (`/proc/pressure/memory`) |
-| Per-process IPC & power | ✅ hardware counters, energy | — (columns hidden) |
+| Per-process IPC & power | ✅ hardware counters, energy | — (columns hidden; Energy tab ranks by CPU time) |
 | Other users' processes without root | name / PID / owner only | everything except disk I/O and executable path |
 
 Linux works on bare metal, in VMs and inside containers.

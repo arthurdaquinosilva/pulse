@@ -275,7 +275,36 @@ const (
 	colPower
 	colTime
 	colCommand
+	// Columns used by the resource tabs.
+	colMemBar
+	colRSS
+	colFaults
+	colDiskBar
+	colDiskReadTotal
+	colDiskWriteTotal
+	colPowerBar
 )
+
+// rowScale holds the largest value of each barred quantity among the rows,
+// so bars compare processes with each other.
+type rowScale struct{ mem, power, disk float64 }
+
+func scaleOf(rows []tableRow) rowScale {
+	var sc rowScale
+	for _, r := range rows {
+		sc.mem = max(sc.mem, float64(r.p.Memory))
+		sc.power = max(sc.power, r.p.PowerW)
+		sc.disk = max(sc.disk, r.p.DiskReadBps+r.p.DiskWriteBps)
+	}
+	return sc
+}
+
+func frac(v, of float64) float64 {
+	if of <= 0 {
+		return 0
+	}
+	return v / of
+}
 
 type column struct {
 	id    colID
@@ -295,12 +324,19 @@ var allColumns = []column{
 	{colCPU, "CPU%", 6, true, 0, sortCPU},
 	{colCPUBar, "", 10, false, 7, noSort},
 	{colMem, "MEM", 6, true, 0, sortMem},
+	{colMemBar, "", 10, false, 7, noSort},
 	{colMemPct, "MEM%", 5, true, 8, sortMem},
+	{colRSS, "RESIDENT", 8, true, 5, noSort},
+	{colFaults, "FAULTS/s", 8, true, 6, noSort},
 	{colThreads, "THR", 4, true, 5, sortThreads},
 	{colIPC, "IPC", 4, true, 4, sortIPC},
 	{colDiskRead, "READ/s", 7, true, 6, sortDisk},
 	{colDiskWrite, "WRITE/s", 7, true, 6, sortDisk},
+	{colDiskBar, "", 10, false, 7, noSort},
+	{colDiskReadTotal, "READ", 7, true, 5, noSort},
+	{colDiskWriteTotal, "WRITTEN", 7, true, 5, noSort},
 	{colPower, "POWER", 6, true, 3, sortPower},
+	{colPowerBar, "", 10, false, 7, noSort},
 	{colTime, "TIME+", 9, true, 5, sortTime},
 	{colCommand, "COMMAND", 0, false, 0, sortName},
 }
@@ -316,8 +352,8 @@ const minCommandWidth = 24
 // gives the remainder to COMMAND.
 func fitColumns(ids []colID, w int) []column {
 	var cols []column
-	for _, c := range allColumns {
-		for _, id := range ids {
+	for _, id := range ids {
+		for _, c := range allColumns {
 			if c.id == id {
 				cols = append(cols, c)
 			}
@@ -396,7 +432,7 @@ func renderTableHeader(cols []column, t *procTable) string {
 	return b.String()
 }
 
-func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool) string {
+func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool, sc rowScale) string {
 	gap := strings.Repeat(" ", colGap)
 	if selected {
 		var b strings.Builder
@@ -408,6 +444,12 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool)
 			switch c.id {
 			case colCPUBar:
 				txt = plainBar(r.p.CPU/100, c.w)
+			case colMemBar:
+				txt = plainBar(frac(float64(r.p.Memory), sc.mem), c.w)
+			case colPowerBar:
+				txt = plainBar(frac(r.p.PowerW, sc.power), c.w)
+			case colDiskBar:
+				txt = plainBar(frac(r.p.DiskReadBps+r.p.DiskWriteBps, sc.disk), c.w)
 			case colCommand:
 				name, args := commandParts(r.p)
 				txt = r.prefix + name
@@ -437,6 +479,12 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool)
 			} else {
 				b.WriteString(bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU)))
 			}
+		case colMemBar:
+			b.WriteString(bar(frac(float64(r.p.Memory), sc.mem), c.w, colMemApp))
+		case colPowerBar:
+			b.WriteString(bar(frac(r.p.PowerW, sc.power), c.w, cYellow))
+		case colDiskBar:
+			b.WriteString(diskBar(r.p, sc.disk, c.w))
 		case colCommand:
 			b.WriteString(fit(styledCommand(r, compact), c.w))
 		default:
@@ -450,6 +498,15 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool)
 		}
 	}
 	return b.String()
+}
+
+// diskBar shows a process's share of the busiest process's disk traffic,
+// split into reads (teal) and writes (orange).
+func diskBar(p *metrics.Process, of float64, w int) string {
+	if of <= 0 || !p.HasRusage {
+		return sFaint.Render(strings.Repeat(barFull, w))
+	}
+	return stackedBar([]segment{{p.DiskReadBps / of, colRead}, {p.DiskWriteBps / of, colWrite}}, w)
 }
 
 // cpuBarColor keeps bars calm (accent) until a process uses most of a core.
@@ -523,6 +580,29 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 		return format.CPUTime(p.CPUTime), cMuted
 	case colCommand:
 		return r.prefix + p.Command, cText
+	case colRSS:
+		if p.RSS == 0 {
+			return dash, cFaint
+		}
+		return format.BytesShort(p.RSS), cSubtle
+	case colFaults:
+		if p.Restricted {
+			return dash, cFaint
+		}
+		if p.FaultsPS < 1 {
+			return "·", cFaint
+		}
+		return format.Count(p.FaultsPS), cSubtle
+	case colDiskReadTotal:
+		if !p.HasRusage {
+			return dash, cFaint
+		}
+		return format.BytesShort(p.DiskRead), cMuted
+	case colDiskWriteTotal:
+		if !p.HasRusage {
+			return dash, cFaint
+		}
+		return format.BytesShort(p.DiskWritten), cMuted
 	}
 	return "", cText
 }
