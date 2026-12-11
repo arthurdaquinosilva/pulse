@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -11,6 +10,8 @@ import (
 
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
+	"github.com/arthurdaquinosilva/tuikit/frametest"
+	"github.com/arthurdaquinosilva/tuikit/layout"
 )
 
 func newTestModel(t testing.TB, w, h int) Model {
@@ -58,26 +59,15 @@ func press(m Model, keys ...string) Model {
 	return tm.(Model)
 }
 
-// checkFrame asserts the frame is exactly w×h cells: no line overflows and
-// none is missing, which would make the terminal scroll or leave artefacts.
+func init() { frametest.DumpEnv = "PULSE_DUMP" } // make frames prints them
+
 func checkFrame(t *testing.T, name string, frame string, w, h int) {
 	t.Helper()
-	lines := strings.Split(frame, "\n")
-	if len(lines) != h {
-		t.Errorf("%s: got %d lines, want %d", name, len(lines), h)
-	}
-	for i, l := range lines {
-		if lw := ansi.StringWidth(l); lw > w {
-			t.Errorf("%s: line %d is %d cells wide, terminal is %d: %q", name, i, lw, w, ansi.Strip(l))
-		}
-	}
-	if os.Getenv("PULSE_DUMP") != "" {
-		fmt.Printf("===== %s (%dx%d)\n%s\n", name, w, h, ansi.Strip(frame))
-	}
+	frametest.Check(t, name, frame, w, h)
 }
 
 func TestFramesFitTerminal(t *testing.T) {
-	sizes := [][2]int{{70, 20}, {90, 30}, {120, 36}, {160, 48}, {220, 60}}
+	sizes := frametest.Sizes
 	sources := map[string]func() metrics.Source{
 		"mac":       func() metrics.Source { return metricstest.New() },
 		"linux":     func() metrics.Source { return metricstest.NewLinux() },
@@ -207,13 +197,14 @@ func TestLinuxEnergyFallsBackToCPUTime(t *testing.T) {
 func TestTabClicksMatchLabels(t *testing.T) {
 	for _, w := range []int{70, 90, 120, 200} {
 		m := newTestModel(t, w, 30)
-		for i, sp := range tabLayout(w) {
-			if got, ok := m.tabAt(sp.x); !ok || int(got) != i {
-				t.Errorf("w=%d: click on %q selects %d, want %d", w, sp.label, got, i)
+		spans := m.header().Layout(w)
+		for i, sp := range spans {
+			if got, ok := m.tabAt(sp.X); !ok || int(got) != i {
+				t.Errorf("w=%d: click on %q selects %d, want %d", w, sp.Label, got, i)
 			}
 		}
-		last := tabLayout(w)[numTabs-1]
-		if end := last.x + width(last.label); end > w {
+		last := spans[numTabs-1]
+		if end := last.X + layout.Width(last.Label); end > w {
 			t.Errorf("w=%d: tabs end at %d, past the edge", w, end)
 		}
 	}

@@ -3,7 +3,10 @@ package ui
 import (
 	"strings"
 
-	"github.com/arthurdaquinosilva/pulse/internal/format"
+	"github.com/arthurdaquinosilva/tuikit/format"
+	"github.com/arthurdaquinosilva/tuikit/learn"
+	"github.com/arthurdaquinosilva/tuikit/style"
+	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
 // topic explains one metric. Where Linux and macOS differ, the linux*
@@ -296,42 +299,30 @@ var topics = []topic{
 	},
 }
 
+// renderLearn lays out the topics that apply to goos, with that
+// platform's sources and wording.
 func renderLearn(w int, goos string) string {
-	textW := min(w-4, 100)
-	var b strings.Builder
-	b.WriteString(sMuted.Render("What every number means, and where it comes from in the kernel.") + "\n\n")
-	first := true
+	var out []learn.Topic
 	for _, t := range topics {
 		if t.os != "" && t.os != goos {
 			continue
 		}
-		src, body := t.source, t.body
+		lt := learn.Topic{Title: t.title, Source: t.source, Body: t.body}
 		if goos == "linux" {
 			if t.linuxSource != "" {
-				src = t.linuxSource
+				lt.Source = t.linuxSource
 			}
 			if t.linuxBody != nil {
-				body = t.linuxBody
+				lt.Body = t.linuxBody
 			}
 		}
-		if !first {
-			b.WriteString("\n" + sFaint.Render("  "+strings.Repeat("─", min(textW, 40))) + "\n\n")
-		}
-		first = false
-		b.WriteString(fg(cAccent).Render("● ") + sBold.Render(t.title) + "\n")
-		b.WriteString("  " + sMuted.Render("source ") + fg(cCyan).Render(src) + "\n")
-		for _, p := range body {
-			b.WriteString("\n")
-			for _, line := range format.Wrap(p, textW) {
-				b.WriteString("  " + sSubtle.Render(line) + "\n")
-			}
-		}
+		out = append(out, lt)
 	}
-	return b.String()
+	return learn.Render("What every number means, and where it comes from in the kernel.", out, w)
 }
 
 func (m Model) viewLearn(w, h int) string {
 	body := strings.Split(m.learn.View(), "\n")
-	info := sMuted.Render(format.Percent(m.learn.ScrollPercent() * 100))
-	return panel("Learn", info, body, w, h, false)
+	info := style.S.Muted.Render(format.Percent(m.learn.ScrollPercent() * 100))
+	return widget.Card("Learn", info, body, w, h, false)
 }

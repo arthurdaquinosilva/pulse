@@ -16,6 +16,7 @@ import (
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 	"github.com/arthurdaquinosilva/pulse/internal/record"
 	"github.com/arthurdaquinosilva/pulse/internal/ui"
+	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
 func configPathHint() string { return config.Path() }
@@ -115,7 +116,7 @@ func loadSettings(f uiFlags, set map[string]bool, flagInterval time.Duration, fl
 	if f.theme != "" {
 		theme = f.theme
 	}
-	if err := ui.ConfigureColor(theme); err != nil {
+	if err := style.Configure(theme); err != nil {
 		if f.theme != "" {
 			return settings{}, usageError{err}
 		}

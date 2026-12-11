@@ -10,9 +10,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
-	"github.com/arthurdaquinosilva/pulse/internal/ansisvg"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
+	"github.com/arthurdaquinosilva/tuikit/ansisvg"
 )
 
 // TestScreenshots renders the README images from the deterministic demo

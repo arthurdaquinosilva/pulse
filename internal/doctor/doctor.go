@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arthurdaquinosilva/pulse/internal/format"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+	"github.com/arthurdaquinosilva/tuikit/format"
 )
 
 // Status grades one check.

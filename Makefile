@@ -4,6 +4,10 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 PREFIX  ?= /usr/local
 
 MANDIR  ?= $(PREFIX)/share/man/man1
+
+# tuikit is a private module: fetch it from GitHub (with your git
+# credentials) rather than the public module proxy.
+export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 FUZZTIME ?= 30s
 
 .PHONY: all build run test race vet fmt lint vuln check fuzz bench overhead probe-check frames screenshots hero dist test-linux install uninstall clean
@@ -38,7 +42,7 @@ check: vet test ## gofmt + vet + tests (what CI runs)
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
 
 fuzz: ## Run every fuzz target for FUZZTIME each (default 30s)
-	@for pkg in ./internal/linux ./internal/ansisvg $$( [ "$$(go env GOOS)" = darwin ] && echo ./internal/darwin ); do \
+	@for pkg in ./internal/linux $$( [ "$$(go env GOOS)" = darwin ] && echo ./internal/darwin ); do \
 		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
 			echo "== $$pkg $$t"; go test $$pkg -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) || exit 1; \
 		done; \
@@ -78,11 +82,14 @@ dist: ## Release binaries: static Linux amd64/arm64 + native macOS
 	@ls -lh dist
 
 test-linux: ## Full suite + live frames on a Linux kernel, then cgroup limits in a capped container (Docker)
-	docker run --rm -v "$(CURDIR)":/src -v pulse-gomod:/go/pkg/mod -w /src -e GOFLAGS=-buildvcs=false \
-		golang:1.26-bookworm sh -c 'go vet ./... && go test -race ./... && PULSE_REAL=1 go test ./internal/ui -run TestRealFrames -count=1'
+	go mod download
+	docker run --rm -v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \
+		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache golang:1.26-bookworm \
+		sh -c 'go vet ./... && go test -race ./... && PULSE_REAL=1 go test ./internal/ui -run TestRealFrames -count=1'
 	docker run --rm --memory 512m --cpus 1.5 --cpuset-cpus 0 -e PULSE_EXPECT_LIMITS=mem=536870912,cpu=1.5,cpus=1 \
-		-v "$(CURDIR)":/src -v pulse-gomod:/go/pkg/mod -w /src -e GOFLAGS=-buildvcs=false \
-		golang:1.26-bookworm go test ./internal/linux -run TestLiveLimits -count=1 -v
+		-v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \
+		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache golang:1.26-bookworm \
+		go test ./internal/linux -run TestLiveLimits -count=1 -v
 
 install: build ## Install the binary and man page under $(PREFIX)
 	install -d $(PREFIX)/bin $(MANDIR)

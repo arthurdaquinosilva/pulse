@@ -7,8 +7,11 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/arthurdaquinosilva/pulse/internal/format"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+	"github.com/arthurdaquinosilva/tuikit/format"
+	"github.com/arthurdaquinosilva/tuikit/layout"
+	"github.com/arthurdaquinosilva/tuikit/style"
+	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
 // The resource tabs (Memory, Energy, Disk) follow Activity Monitor's idea:
@@ -28,9 +31,9 @@ var (
 // resourceLayout splits the body of a resource tab into the cards on top
 // and the process table below.
 func (m Model) resourceLayout(w, bodyH int) (topH, tableH int) {
-	topH = max(cardChrome+4, min(18, bodyH*45/100))
-	tableH = bodyH - topH - gapY
-	if tableH < cardChrome+3 {
+	topH = max(widget.CardChrome+4, min(18, bodyH*45/100))
+	tableH = bodyH - topH - layout.GapY
+	if tableH < widget.CardChrome+3 {
 		return bodyH, 0
 	}
 	return topH, tableH
@@ -43,8 +46,8 @@ func (m Model) resourceView(top string, title string, ids []colID, w, h int) str
 		return top
 	}
 	t := m.snap.Tasks
-	info := sSubtle.Render(fmt.Sprint(t.Processes)) + sMuted.Render(" processes")
-	return stackV(top, m.renderTable(title, info, ids, w, tableH, "", false))
+	info := style.S.Subtle.Render(fmt.Sprint(t.Processes)) + style.S.Muted.Render(" processes")
+	return layout.Stack(top, m.renderTable(title, info, ids, w, tableH, "", false))
 }
 
 // sideBySide lays two cards out in a row, or stacks the first alone on a
@@ -53,13 +56,13 @@ func sideBySide(w int, left, right func(w int) string) string {
 	if w < 100 {
 		return left(w)
 	}
-	ws := split(w, 0.5, 0.5)
-	return row(left(ws[0]), right(ws[1]))
+	ws := layout.Split(w, 0.5, 0.5)
+	return layout.Row(left(ws[0]), right(ws[1]))
 }
 
 // kvRow is a muted label followed by a value.
 func kvRow(label string, labelW int, value string) string {
-	return sMuted.Render(fit(label, labelW)) + value
+	return style.S.Muted.Render(layout.Fit(label, labelW)) + value
 }
 
 // -------------------------------------------------------------- Memory ---
@@ -80,7 +83,7 @@ func (m Model) memRows() []memRow {
 			{colMemWired, lb.wired, s.Wired, "slabs, page tables, stacks"},
 			{colMemCompressed, lb.compressed, s.Compressed, "compressed swap in RAM"},
 			{colMemCached, lb.cached, s.Cached, "page cache, reclaimable"},
-			{cFaint, "Free", s.Free, "unused"},
+			{style.C.Faint, "Free", s.Free, "unused"},
 		}
 	}
 	return []memRow{
@@ -88,18 +91,18 @@ func (m Model) memRows() []memRow {
 		{colMemWired, lb.wired, s.Wired, "pinned by the kernel"},
 		{colMemCompressed, lb.compressed, s.Compressed, "compressed pages"},
 		{colMemCached, lb.cached, s.Cached, "file cache, reclaimable"},
-		{cFaint, "Free", s.Free, "unused"},
+		{style.C.Faint, "Free", s.Free, "unused"},
 	}
 }
 
 func pressureColor(p metrics.PressureLevel) lipgloss.Color {
 	switch p {
 	case metrics.PressureWarning:
-		return cYellow
+		return style.C.Yellow
 	case metrics.PressureCritical:
-		return cRed
+		return style.C.Red
 	}
-	return cGreen
+	return style.C.Green
 }
 
 func (m Model) viewMemory(w, h int) string {
@@ -112,63 +115,63 @@ func (m Model) viewMemory(w, h int) string {
 
 func (m Model) memBreakdownCard(w, h int) string {
 	s := m.snap.Memory
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	tot := float64(max(s.Total, 1))
-	head := sBig.Render(format.Bytes(s.Used)) + sMuted.Render("  of "+format.Bytes(s.Total)+" in use")
-	pct := sSubtle.Render(format.Percent(float64(s.Used) / tot * 100))
+	head := style.S.Big.Render(format.Bytes(s.Used)) + style.S.Muted.Render("  of "+format.Bytes(s.Total)+" in use")
+	pct := style.S.Subtle.Render(format.Percent(float64(s.Used) / tot * 100))
 
 	rows := m.memRows()
-	segs := make([]segment, 0, 4)
+	segs := make([]widget.Segment, 0, 4)
 	for _, r := range rows[:4] {
-		segs = append(segs, segment{float64(r.value) / tot, r.color})
+		segs = append(segs, widget.Segment{Frac: float64(r.value) / tot, Color: r.color})
 	}
-	body := []string{spread(head, pct, inner), "", stackedBar(segs, inner), ""}
+	body := []string{layout.Spread(head, pct, inner), "", widget.StackedBar(segs, inner), ""}
 	for _, r := range rows {
-		line := dot(r.color) + " " + sMuted.Render(fit(r.name, 12)) + sText.Render(fitLeft(format.Bytes(r.value), 10)) +
-			"   " + sMuted.Render(r.note)
+		line := style.Dot(r.color) + " " + style.S.Muted.Render(layout.Fit(r.name, 12)) + style.S.Text.Render(layout.FitLeft(format.Bytes(r.value), 10)) +
+			"   " + style.S.Muted.Render(r.note)
 		body = append(body, line)
 	}
-	return panel("Memory", "", body, w, h, false)
+	return widget.Card("Memory", "", body, w, h, false)
 }
 
 func (m Model) memPressureCard(w, h int) string {
 	s := m.snap.Memory
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	pc := pressureColor(s.Pressure)
-	head := dot(pc) + " " + sBig.Render(s.Pressure.String())
+	head := style.Dot(pc) + " " + style.S.Big.Render(s.Pressure.String())
 	right := ""
 	if s.PressureAvailable >= 0 {
-		right = sSubtle.Render(fmt.Sprintf("%d%%", s.PressureAvailable)) + sMuted.Render(" available")
+		right = style.S.Subtle.Render(fmt.Sprintf("%d%%", s.PressureAvailable)) + style.S.Muted.Render(" available")
 	}
 
 	const lw = 13
-	swap := sMuted.Render("none configured")
+	swap := style.S.Muted.Render("none configured")
 	if s.SwapTotal > 0 {
 		f := float64(s.SwapUsed) / float64(s.SwapTotal)
-		txt := sSubtle.Render(format.Bytes(s.SwapUsed)) + sMuted.Render(" of "+format.Bytes(s.SwapTotal))
-		swap = bar(f, max(6, min(20, inner-lw-width(txt)-2)), severity(f)) + "  " + txt
+		txt := style.S.Subtle.Render(format.Bytes(s.SwapUsed)) + style.S.Muted.Render(" of "+format.Bytes(s.SwapTotal))
+		swap = widget.Bar(f, max(6, min(20, inner-lw-layout.Width(txt)-2)), style.Severity(f)) + "  " + txt
 	}
 	lb := m.memLabels()
-	comp := sMuted.Render("empty")
+	comp := style.S.Muted.Render("empty")
 	if s.Compressed > 0 {
-		comp = sSubtle.Render(format.Bytes(s.CompressedOriginal)) + sMuted.Render(" → ") +
-			sSubtle.Render(format.Bytes(s.Compressed)) +
-			fg(colMemCompressed).Render(fmt.Sprintf("   %.1f×", float64(s.CompressedOriginal)/float64(s.Compressed)))
+		comp = style.S.Subtle.Render(format.Bytes(s.CompressedOriginal)) + style.S.Muted.Render(" → ") +
+			style.S.Subtle.Render(format.Bytes(s.Compressed)) +
+			style.FG(colMemCompressed).Render(fmt.Sprintf("   %.1f×", float64(s.CompressedOriginal)/float64(s.Compressed)))
 	}
 	rate := func(v float64, unit string) string {
-		return sSubtle.Render(format.Count(v)) + sMuted.Render(unit)
+		return style.S.Subtle.Render(format.Count(v)) + style.S.Muted.Render(unit)
 	}
-	sep := sFaint.Render("  ·  ")
+	sep := style.S.Faint.Render("  ·  ")
 	stats := []string{
 		kvRow("Swap", lw, swap),
 		kvRow(lb.compressor, lw, comp),
 		kvRow("Paging", lw, rate(s.FaultsPS, " faults/s")+sep+rate(s.PageinsPS, " in/s")+sep+
-			pagingColor(s.PageoutsPS).Render(format.Count(s.PageoutsPS))+sMuted.Render(" out/s")),
+			pagingColor(s.PageoutsPS).Render(format.Count(s.PageoutsPS))+style.S.Muted.Render(" out/s")),
 	}
 	if l := m.limits(); l != nil && l.MemLimit > 0 {
 		f := l.MemFraction()
-		txt := sSubtle.Render(format.Bytes(l.MemUsed)) + sMuted.Render(" of "+format.Bytes(l.MemLimit))
-		stats = append([]string{kvRow("Limit", lw, bar(f, max(6, min(20, inner-lw-width(txt)-2)), severity(f))+"  "+txt)}, stats...)
+		txt := style.S.Subtle.Render(format.Bytes(l.MemUsed)) + style.S.Muted.Render(" of "+format.Bytes(l.MemLimit))
+		stats = append([]string{kvRow("Limit", lw, widget.Bar(f, max(6, min(20, inner-lw-layout.Width(txt)-2)), style.Severity(f))+"  "+txt)}, stats...)
 	}
 	if m.info.OS == "darwin" {
 		stats = append(stats, kvRow("Compression", lw, rate(s.CompressionsPS, " compressed/s")+sep+rate(s.DecompressionsPS, " decompressed/s")))
@@ -176,13 +179,13 @@ func (m Model) memPressureCard(w, h int) string {
 		stats = append(stats, kvRow("Swapping", lw, rate(s.SwapinsPS, " in/s")+sep+rate(s.SwapoutsPS, " out/s")))
 	}
 
-	body := []string{spread(head, right, inner), ""}
-	if g := cardBody(h) - len(body) - 1 - len(stats); g >= 1 {
-		body = append(body, graph(m.pressHist.last(inner), inner, g, solid(pc))...)
+	body := []string{layout.Spread(head, right, inner), ""}
+	if g := widget.CardBody(h) - len(body) - 1 - len(stats); g >= 1 {
+		body = append(body, widget.Graph(m.pressHist.Last(inner), inner, g, widget.Solid(pc))...)
 		body = append(body, "")
 	}
 	body = append(body, stats...)
-	return panel("Pressure", sMuted.Render(m.windowLabel(inner)), body, w, h, false)
+	return widget.Card("Pressure", style.S.Muted.Render(m.windowLabel(inner)), body, w, h, false)
 }
 
 // -------------------------------------------------------------- Energy ---
@@ -214,24 +217,24 @@ func (m Model) viewEnergy(w, h int) string {
 func domainColor(name string) lipgloss.Color {
 	switch {
 	case name == "CPU" || name == "Cores" || strings.HasPrefix(name, "Package"):
-		return cBlue
+		return style.C.Blue
 	case name == "GPU" || name == "Graphics":
-		return cPurple
+		return style.C.Purple
 	case name == "ANE":
-		return cTeal
+		return style.C.Teal
 	case name == "DRAM":
-		return cYellow
+		return style.C.Yellow
 	}
-	return cMuted
+	return style.C.Muted
 }
 
 // powerCard shows total power over time. With hardware meters (SMC, IOReport
 // or RAPL) the headline is what the machine draws; otherwise it is the sum
 // of what the kernel bills to processes.
 func (m Model) powerCard(w, h int) string {
-	inner := cardInner(w)
-	hist := m.powerHist.last(inner)
-	now := m.powerHist.latest()
+	inner := widget.CardInner(w)
+	hist := m.powerHist.Last(inner)
+	now := m.powerHist.Latest()
 	avg, pk := 0.0, 0.0
 	for _, v := range hist {
 		avg += v
@@ -250,9 +253,9 @@ func (m Model) powerCard(w, h int) string {
 			scope = "whole platform"
 		}
 	}
-	head := sBig.Render(fmt.Sprintf("%.2f W", now)) + sMuted.Render("  "+scope)
-	right := sMuted.Render("avg ") + sSubtle.Render(fmt.Sprintf("%.2f W", avg)) + sFaint.Render("  ·  ") +
-		sMuted.Render("peak ") + sSubtle.Render(fmt.Sprintf("%.2f W", pk))
+	head := style.S.Big.Render(fmt.Sprintf("%.2f W", now)) + style.S.Muted.Render("  "+scope)
+	right := style.S.Muted.Render("avg ") + style.S.Subtle.Render(fmt.Sprintf("%.2f W", avg)) + style.S.Faint.Render("  ·  ") +
+		style.S.Muted.Render("peak ") + style.S.Subtle.Render(fmt.Sprintf("%.2f W", pk))
 
 	var foot []string
 	if pw != nil {
@@ -261,35 +264,35 @@ func (m Model) powerCard(w, h int) string {
 			if d.Name == "System" || d.Name == "Platform" {
 				continue
 			}
-			parts = append(parts, dot(domainColor(d.Name))+" "+sMuted.Render(d.Name+" ")+sSubtle.Render(fmt.Sprintf("%.2f W", d.Watts)))
+			parts = append(parts, style.Dot(domainColor(d.Name))+" "+style.S.Muted.Render(d.Name+" ")+style.S.Subtle.Render(fmt.Sprintf("%.2f W", d.Watts)))
 		}
 		if g := m.snap.GPU; g != nil {
-			parts = append(parts, sMuted.Render("GPU busy ")+sSubtle.Render(format.Percent(g.Util*100)))
+			parts = append(parts, style.S.Muted.Render("GPU busy ")+style.S.Subtle.Render(format.Percent(g.Util*100)))
 		}
 		if len(parts) > 0 {
 			foot = append(foot, strings.Join(parts, "   "))
 		}
 	}
-	foot = append(foot, kvRow("Energy used", 13, sSubtle.Render(energyText(m.energyJ))+sMuted.Render(" since pulse started")))
+	foot = append(foot, kvRow("Energy used", 13, style.S.Subtle.Render(energyText(m.energyJ))+style.S.Muted.Render(" since pulse started")))
 	switch {
 	case pw != nil && m.info.Caps.ProcEnergy:
-		foot = append(foot, kvRow("Processes", 13, sSubtle.Render(fmt.Sprintf("%.2f W", m.procWatts))+
-			sMuted.Render(" billed to processes by the kernel")))
+		foot = append(foot, kvRow("Processes", 13, style.S.Subtle.Render(fmt.Sprintf("%.2f W", m.procWatts))+
+			style.S.Muted.Render(" billed to processes by the kernel")))
 	case pw == nil:
-		foot = append(foot, sMuted.Render("Estimated by the kernel from CPU and GPU activity."))
+		foot = append(foot, style.S.Muted.Render("Estimated by the kernel from CPU and GPU activity."))
 	}
 	if pw != nil {
-		foot = append(foot, sMuted.Render(powerSourceNote(m.info.OS, pw)))
+		foot = append(foot, style.S.Muted.Render(powerSourceNote(m.info.OS, pw)))
 	}
 
-	body := []string{spread(head, right, inner), ""}
-	if g := cardBody(h) - len(body) - 1 - len(foot); g >= 1 {
-		norm, _ := normalize(hist, 1)
-		body = append(body, graph(norm, inner, g, solid(cYellow))...)
+	body := []string{layout.Spread(head, right, inner), ""}
+	if g := widget.CardBody(h) - len(body) - 1 - len(foot); g >= 1 {
+		norm, _ := widget.Normalize(hist, 1)
+		body = append(body, widget.Graph(norm, inner, g, widget.Solid(style.C.Yellow))...)
 		body = append(body, "")
 	}
 	body = append(body, foot...)
-	return panel("Power", sMuted.Render(m.windowLabel(inner)), body, w, h, false)
+	return widget.Card("Power", style.S.Muted.Render(m.windowLabel(inner)), body, w, h, false)
 }
 
 // powerSourceNote says which meter the power figures come from.
@@ -315,7 +318,7 @@ func energyText(j float64) string {
 }
 
 func (m Model) powerShareCard(w, h int) string {
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	procs := make([]*metrics.Process, 0, len(m.snap.Processes))
 	total := 0.0
 	for i := range m.snap.Processes {
@@ -327,36 +330,36 @@ func (m Model) powerShareCard(w, h int) string {
 	}
 	sort.Slice(procs, func(i, j int) bool { return procs[i].PowerW > procs[j].PowerW })
 
-	body := []string{sBig.Render("Where the power goes"), ""}
+	body := []string{style.S.Big.Render("Where the power goes"), ""}
 	if total <= 0 {
-		body = append(body, sMuted.Render("No energy measured yet."))
-		return panel("Top consumers", "", body, w, h, false)
+		body = append(body, style.S.Muted.Render("No energy measured yet."))
+		return widget.Card("Top consumers", "", body, w, h, false)
 	}
-	n := min(len(procs), len(shareColors), max(1, cardBody(h)-5))
-	segs := make([]segment, 0, n)
+	n := min(len(procs), len(shareColors), max(1, widget.CardBody(h)-5))
+	segs := make([]widget.Segment, 0, n)
 	rest := total
 	for i := 0; i < n; i++ {
-		segs = append(segs, segment{procs[i].PowerW / total, shareColors[i]})
+		segs = append(segs, widget.Segment{Frac: procs[i].PowerW / total, Color: shareColors[i]})
 		rest -= procs[i].PowerW
 	}
-	body = append(body, stackedBar(segs, inner), "")
+	body = append(body, widget.StackedBar(segs, inner), "")
 	for i := 0; i < n; i++ {
 		p := procs[i]
 		name, _ := commandParts(p)
-		body = append(body, dot(shareColors[i])+" "+sText.Render(fit(name, max(10, inner-22)))+
-			sSubtle.Render(fitLeft(fmt.Sprintf("%.2f W", p.PowerW), 9))+
-			sMuted.Render(fitLeft(format.Percent(p.PowerW/total*100), 8)))
+		body = append(body, style.Dot(shareColors[i])+" "+style.S.Text.Render(layout.Fit(name, max(10, inner-22)))+
+			style.S.Subtle.Render(layout.FitLeft(fmt.Sprintf("%.2f W", p.PowerW), 9))+
+			style.S.Muted.Render(layout.FitLeft(format.Percent(p.PowerW/total*100), 8)))
 	}
 	if rest > 0.005 {
-		body = append(body, dot(cFaint)+" "+sMuted.Render(fit(fmt.Sprintf("%d others", len(procs)-n), max(10, inner-22)))+
-			sSubtle.Render(fitLeft(fmt.Sprintf("%.2f W", rest), 9))+
-			sMuted.Render(fitLeft(format.Percent(rest/total*100), 8)))
+		body = append(body, style.Dot(style.C.Faint)+" "+style.S.Muted.Render(layout.Fit(fmt.Sprintf("%d others", len(procs)-n), max(10, inner-22)))+
+			style.S.Subtle.Render(layout.FitLeft(fmt.Sprintf("%.2f W", rest), 9))+
+			style.S.Muted.Render(layout.FitLeft(format.Percent(rest/total*100), 8)))
 	}
-	return panel("Top consumers", "", body, w, h, false)
+	return widget.Card("Top consumers", "", body, w, h, false)
 }
 
 func (m Model) noEnergyCard(w, h int) string {
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	text := []string{
 		"Linux does not attribute energy to individual processes, so there is no per-process power column here.",
 		"CPU time is the main driver of a process's energy use, so the table below ranks processes by it.",
@@ -365,16 +368,16 @@ func (m Model) noEnergyCard(w, h int) string {
 		text = append(text, "Whole-package power comes from the CPU's RAPL counters (/sys/class/powercap). "+
 			"Most distributions let only root read them since CVE-2020-8694: run pulse with sudo to see it.")
 	}
-	body := []string{sBig.Render("Energy is not reported per process on Linux"), ""}
+	body := []string{style.S.Big.Render("Energy is not reported per process on Linux"), ""}
 	for i, t := range text {
 		if i > 0 {
 			body = append(body, "")
 		}
 		for _, l := range format.Wrap(t, min(inner, 100)) {
-			body = append(body, sSubtle.Render(l))
+			body = append(body, style.S.Subtle.Render(l))
 		}
 	}
-	return panel("Energy", "", body, w, h, false)
+	return widget.Card("Energy", "", body, w, h, false)
 }
 
 // ---------------------------------------------------------------- Disk ---
@@ -389,29 +392,29 @@ func (m Model) viewDisk(w, h int) string {
 
 func (m Model) diskThroughputCard(w, h int) string {
 	d := m.snap.Disk
-	inner := cardInner(w)
-	g := max(1, (cardBody(h)-3)/2)
-	rd, _ := normalize(m.readHist.last(inner), 1<<20)
-	wr, _ := normalize(m.wrHist.last(inner), 1<<20)
+	inner := widget.CardInner(w)
+	g := max(1, (widget.CardBody(h)-3)/2)
+	rd, _ := widget.Normalize(m.readHist.Last(inner), 1<<20)
+	wr, _ := widget.Normalize(m.wrHist.Last(inner), 1<<20)
 	total := func(t uint64) string {
-		return sMuted.Render("since boot ") + sSubtle.Render(format.Bytes(t))
+		return style.S.Muted.Render("since boot ") + style.S.Subtle.Render(format.Bytes(t))
 	}
 	body := []string{ioRow("↓", colRead, "Read", d.ReadBps, total(d.ReadTotal), inner)}
-	body = append(body, graph(rd, inner, g, solid(colRead))...)
+	body = append(body, widget.Graph(rd, inner, g, widget.Solid(colRead))...)
 	body = append(body, "", ioRow("↑", colWrite, "Write", d.WriteBps, total(d.WriteTotal), inner))
-	body = append(body, graph(wr, inner, g, solid(colWrite))...)
-	return panel("Throughput", sMuted.Render(m.windowLabel(inner)), body, w, h, false)
+	body = append(body, widget.Graph(wr, inner, g, widget.Solid(colWrite))...)
+	return widget.Card("Throughput", style.S.Muted.Render(m.windowLabel(inner)), body, w, h, false)
 }
 
 func (m Model) diskOpsCard(w, h int) string {
 	d := m.snap.Disk
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	op := func(icon string, c lipgloss.Color, name string, ops, lat, bps float64) string {
-		s := fg(c).Render(icon) + " " + sMuted.Render(fit(name, 8)) +
-			sText.Render(fitLeft(format.Count(ops), 6)) + sMuted.Render(" IOPS")
+		s := style.FG(c).Render(icon) + " " + style.S.Muted.Render(layout.Fit(name, 8)) +
+			style.S.Text.Render(layout.FitLeft(format.Count(ops), 6)) + style.S.Muted.Render(" IOPS")
 		if ops > 0 {
-			s += sFaint.Render("  ·  ") + sSubtle.Render(fmt.Sprintf("%.2f ms", lat)) +
-				sFaint.Render("  ·  ") + sSubtle.Render(format.Bytes(uint64(bps/ops))) + sMuted.Render("/op")
+			s += style.S.Faint.Render("  ·  ") + style.S.Subtle.Render(fmt.Sprintf("%.2f ms", lat)) +
+				style.S.Faint.Render("  ·  ") + style.S.Subtle.Render(format.Bytes(uint64(bps/ops))) + style.S.Muted.Render("/op")
 		}
 		return s
 	}
@@ -419,7 +422,7 @@ func (m Model) diskOpsCard(w, h int) string {
 		op("↓", colRead, "Read", d.ReadOps, d.ReadLatency, d.ReadBps),
 		op("↑", colWrite, "Write", d.WriteOps, d.WriteLatency, d.WriteBps),
 		"",
-		sTitle.Render("Volumes"),
+		style.S.Title.Render("Volumes"),
 	}
 	vols := append([]metrics.FSUsage(nil), d.Volumes...)
 	sort.SliceStable(vols, func(i, j int) bool { return vols[i].Total > vols[j].Total })
@@ -429,23 +432,23 @@ func (m Model) diskOpsCard(w, h int) string {
 			continue
 		}
 		f := float64(v.Used) / float64(v.Total)
-		txt := sSubtle.Render(format.Percent(f*100)) + sMuted.Render("  "+format.Bytes(v.Used)+" of "+format.Bytes(v.Total))
-		barW := max(6, min(24, inner-mountW-width(txt)-4))
-		body = append(body, sText.Render(fit(v.Mount, mountW))+bar(f, barW, severity(f))+"  "+txt)
+		txt := style.S.Subtle.Render(format.Percent(f*100)) + style.S.Muted.Render("  "+format.Bytes(v.Used)+" of "+format.Bytes(v.Total))
+		barW := max(6, min(24, inner-mountW-layout.Width(txt)-4))
+		body = append(body, style.S.Text.Render(layout.Fit(v.Mount, mountW))+widget.Bar(f, barW, style.Severity(f))+"  "+txt)
 	}
 	if len(vols) == 0 {
-		body = append(body, sMuted.Render("no volumes reported"))
+		body = append(body, style.S.Muted.Render("no volumes reported"))
 	}
-	return panel("Operations", "", body, w, h, false)
+	return widget.Card("Operations", "", body, w, h, false)
 }
 
 // ------------------------------------------------------------- Network ---
 
 func (m Model) viewNetwork(w, h int) string {
 	n := m.snap.Network
-	ifH := min(cardChrome+3+len(n.Interfaces)+2, max(cardChrome+4, h/2))
-	topH := h - gapY - ifH
-	if topH < cardChrome+5 {
+	ifH := min(widget.CardChrome+3+len(n.Interfaces)+2, max(widget.CardChrome+4, h/2))
+	topH := h - layout.GapY - ifH
+	if topH < widget.CardChrome+5 {
 		topH, ifH = h, 0
 	}
 	top := sideBySide(w,
@@ -454,23 +457,23 @@ func (m Model) viewNetwork(w, h int) string {
 	if ifH == 0 {
 		return top
 	}
-	return stackV(top, m.interfacesCard(w, ifH))
+	return layout.Stack(top, m.interfacesCard(w, ifH))
 }
 
 func (m Model) netThroughputCard(w, h int) string {
 	n := m.snap.Network
-	inner := cardInner(w)
-	g := max(1, (cardBody(h)-3)/2)
-	rx, _ := normalize(m.rxHist.last(inner), 16<<10)
-	tx, _ := normalize(m.txHist.last(inner), 16<<10)
-	pk := func(r *ring) string {
-		return sMuted.Render("peak ") + sSubtle.Render(format.Rate(peak(r.last(inner))))
+	inner := widget.CardInner(w)
+	g := max(1, (widget.CardBody(h)-3)/2)
+	rx, _ := widget.Normalize(m.rxHist.Last(inner), 16<<10)
+	tx, _ := widget.Normalize(m.txHist.Last(inner), 16<<10)
+	pk := func(r *widget.Ring) string {
+		return style.S.Muted.Render("peak ") + style.S.Subtle.Render(format.Rate(peak(r.Last(inner))))
 	}
 	body := []string{ioRow("↓", colRx, "Download", n.RxBps, pk(m.rxHist), inner)}
-	body = append(body, graph(rx, inner, g, solid(colRx))...)
+	body = append(body, widget.Graph(rx, inner, g, widget.Solid(colRx))...)
 	body = append(body, "", ioRow("↑", colTx, "Upload", n.TxBps, pk(m.txHist), inner))
-	body = append(body, graph(tx, inner, g, solid(colTx))...)
-	return panel("Throughput", sMuted.Render(m.windowLabel(inner)), body, w, h, false)
+	body = append(body, widget.Graph(tx, inner, g, widget.Solid(colTx))...)
+	return widget.Card("Throughput", style.S.Muted.Render(m.windowLabel(inner)), body, w, h, false)
 }
 
 func (m Model) netPacketsCard(w, h int) string {
@@ -478,34 +481,34 @@ func (m Model) netPacketsCard(w, h int) string {
 	const lw = 13
 	avg := func(bps, pps float64) string {
 		if pps <= 0 {
-			return sFaint.Render("·")
+			return style.S.Faint.Render("·")
 		}
-		return sSubtle.Render(format.Bytes(uint64(bps / pps)))
+		return style.S.Subtle.Render(format.Bytes(uint64(bps / pps)))
 	}
 	body := []string{
-		sTitle.Render("Packets"),
+		style.S.Title.Render("Packets"),
 		"",
-		kvRow("Received", lw, sText.Render(format.Count(n.RxPps)+"/s")+sMuted.Render("   avg ")+avg(n.RxBps, n.RxPps)+sMuted.Render(" each")),
-		kvRow("Sent", lw, sText.Render(format.Count(n.TxPps)+"/s")+sMuted.Render("   avg ")+avg(n.TxBps, n.TxPps)+sMuted.Render(" each")),
+		kvRow("Received", lw, style.S.Text.Render(format.Count(n.RxPps)+"/s")+style.S.Muted.Render("   avg ")+avg(n.RxBps, n.RxPps)+style.S.Muted.Render(" each")),
+		kvRow("Sent", lw, style.S.Text.Render(format.Count(n.TxPps)+"/s")+style.S.Muted.Render("   avg ")+avg(n.TxBps, n.TxPps)+style.S.Muted.Render(" each")),
 		"",
-		sTitle.Render("Since boot"),
+		style.S.Title.Render("Since boot"),
 		"",
-		kvRow("Received", lw, sText.Render(format.Bytes(n.RxTotal))),
-		kvRow("Sent", lw, sText.Render(format.Bytes(n.TxTotal))),
+		kvRow("Received", lw, style.S.Text.Render(format.Bytes(n.RxTotal))),
+		kvRow("Sent", lw, style.S.Text.Render(format.Bytes(n.TxTotal))),
 		"",
-		sMuted.Render("Ethernet frames carry up to 1500 B;"),
-		sMuted.Render("small averages mean chatty traffic."),
+		style.S.Muted.Render("Ethernet frames carry up to 1500 B;"),
+		style.S.Muted.Render("small averages mean chatty traffic."),
 	}
-	return panel("Traffic", "", body, w, h, false)
+	return widget.Card("Traffic", "", body, w, h, false)
 }
 
 func (m Model) interfacesCard(w, h int) string {
 	n := m.snap.Network
-	inner := cardInner(w)
+	inner := widget.CardInner(w)
 	const nameW, rateW, totW = 12, 12, 11
 	barW := max(6, min(30, inner-nameW-2*rateW-2*totW-8))
-	header := sMuted.Render(fit("INTERFACE", nameW) + fitLeft("↓ RATE", rateW) + fitLeft("↑ RATE", rateW) + "  " +
-		fit("", barW) + "  " + fitLeft("RECEIVED", totW) + fitLeft("SENT", totW))
+	header := style.S.Muted.Render(layout.Fit("INTERFACE", nameW) + layout.FitLeft("↓ RATE", rateW) + layout.FitLeft("↑ RATE", rateW) + "  " +
+		layout.Fit("", barW) + "  " + layout.FitLeft("RECEIVED", totW) + layout.FitLeft("SENT", totW))
 	busiest := 0.0
 	for _, i := range n.Interfaces {
 		busiest = max(busiest, i.RxBps+i.TxBps)
@@ -514,17 +517,17 @@ func (m Model) interfacesCard(w, h int) string {
 	for _, i := range n.Interfaces {
 		var b string
 		if busiest > 0 {
-			b = stackedBar([]segment{{i.RxBps / busiest, colRx}, {i.TxBps / busiest, colTx}}, barW)
+			b = widget.StackedBar([]widget.Segment{{Frac: i.RxBps / busiest, Color: colRx}, {Frac: i.TxBps / busiest, Color: colTx}}, barW)
 		} else {
-			b = sFaint.Render(strings.Repeat(barFull, barW))
+			b = style.S.Faint.Render(strings.Repeat(style.BarFull, barW))
 		}
-		body = append(body, sText.Render(fit(i.Name, nameW))+
-			sSubtle.Render(fitLeft(format.Rate(i.RxBps), rateW))+sSubtle.Render(fitLeft(format.Rate(i.TxBps), rateW))+"  "+
-			b+"  "+sMuted.Render(fitLeft(format.Bytes(i.RxTotal), totW))+sMuted.Render(fitLeft(format.Bytes(i.TxTotal), totW)))
+		body = append(body, style.S.Text.Render(layout.Fit(i.Name, nameW))+
+			style.S.Subtle.Render(layout.FitLeft(format.Rate(i.RxBps), rateW))+style.S.Subtle.Render(layout.FitLeft(format.Rate(i.TxBps), rateW))+"  "+
+			b+"  "+style.S.Muted.Render(layout.FitLeft(format.Bytes(i.RxTotal), totW))+style.S.Muted.Render(layout.FitLeft(format.Bytes(i.TxTotal), totW)))
 	}
 	if len(n.Interfaces) == 0 {
-		body = append(body, sMuted.Render("no active interfaces"))
+		body = append(body, style.S.Muted.Render("no active interfaces"))
 	}
-	body = append(body, "", sMuted.Render("Per-process traffic isn't shown: macOS exposes it only through private APIs, Linux only through eBPF."))
-	return panel("Interfaces", sMuted.Render("busiest first"), body, w, h, false)
+	body = append(body, "", style.S.Muted.Render("Per-process traffic isn't shown: macOS exposes it only through private APIs, Linux only through eBPF."))
+	return widget.Card("Interfaces", style.S.Muted.Render("busiest first"), body, w, h, false)
 }

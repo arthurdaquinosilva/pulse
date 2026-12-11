@@ -14,6 +14,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+	"github.com/arthurdaquinosilva/tuikit/style"
+	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
 type tab int
@@ -122,18 +124,18 @@ type Model struct {
 	statusErr   bool
 	statusUntil time.Time
 
-	cpuHist, memHist *ring
-	rxHist, txHist   *ring
-	readHist, wrHist *ring
-	clusterHist      []*ring
-	detailHist       *ring
+	cpuHist, memHist *widget.Ring
+	rxHist, txHist   *widget.Ring
+	readHist, wrHist *widget.Ring
+	clusterHist      []*widget.Ring
+	detailHist       *widget.Ring
 	detailHistPID    int
 
-	pressHist *ring   // memory pressure: 1 − available fraction
-	swapHist  *ring   // swap used, bytes
-	powerHist *ring   // hardware power if measured, else summed per-process power, watts
-	energyJ   float64 // energy used since pulse started, same source as powerHist
-	procWatts float64 // per-process power summed, this interval
+	pressHist *widget.Ring // memory pressure: 1 − available fraction
+	swapHist  *widget.Ring // swap used, bytes
+	powerHist *widget.Ring // hardware power if measured, else summed per-process power, watts
+	energyJ   float64      // energy used since pulse started, same source as powerHist
+	procWatts float64      // per-process power summed, this interval
 }
 
 // New builds the model. A live sampler must already be primed.
@@ -141,9 +143,9 @@ func New(s Feed, opts Options) Model {
 	ti := textinput.New()
 	ti.Prompt = "/ "
 	ti.Placeholder = "name, command, user or PID"
-	ti.PromptStyle = sKey
-	ti.TextStyle = sText
-	ti.PlaceholderStyle = sMuted
+	ti.PromptStyle = style.S.Key
+	ti.TextStyle = style.S.Text
+	ti.PlaceholderStyle = style.S.Muted
 	ti.CharLimit = 64
 
 	info := s.Info()
@@ -158,20 +160,20 @@ func New(s Feed, opts Options) Model {
 		filterIn:   ti,
 		table:      newProcTable(uint32(os.Getuid())),
 		learn:      viewport.New(0, 0),
-		cpuHist:    newRing(historyLen),
-		memHist:    newRing(historyLen),
-		rxHist:     newRing(historyLen),
-		txHist:     newRing(historyLen),
-		readHist:   newRing(historyLen),
-		wrHist:     newRing(historyLen),
-		detailHist: newRing(historyLen),
+		cpuHist:    widget.NewRing(historyLen),
+		memHist:    widget.NewRing(historyLen),
+		rxHist:     widget.NewRing(historyLen),
+		txHist:     widget.NewRing(historyLen),
+		readHist:   widget.NewRing(historyLen),
+		wrHist:     widget.NewRing(historyLen),
+		detailHist: widget.NewRing(historyLen),
 		tables:     map[int]procTable{},
-		pressHist:  newRing(historyLen),
-		swapHist:   newRing(historyLen),
-		powerHist:  newRing(historyLen),
+		pressHist:  widget.NewRing(historyLen),
+		swapHist:   widget.NewRing(historyLen),
+		powerHist:  widget.NewRing(historyLen),
 	}
 	for range info.Clusters {
-		m.clusterHist = append(m.clusterHist, newRing(historyLen))
+		m.clusterHist = append(m.clusterHist, widget.NewRing(historyLen))
 	}
 	if opts.Speed > 0 {
 		m.speed = opts.Speed
@@ -274,18 +276,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) apply(s *metrics.Snapshot) {
 	m.snap = s
 	m.now = s.Time
-	m.cpuHist.push(s.CPU.Total.Busy())
-	m.memHist.push(s.Memory.UsedFraction())
-	m.rxHist.push(s.Network.RxBps)
-	m.txHist.push(s.Network.TxBps)
-	m.readHist.push(s.Disk.ReadBps)
-	m.wrHist.push(s.Disk.WriteBps)
+	m.cpuHist.Push(s.CPU.Total.Busy())
+	m.memHist.Push(s.Memory.UsedFraction())
+	m.rxHist.Push(s.Network.RxBps)
+	m.txHist.Push(s.Network.TxBps)
+	m.readHist.Push(s.Disk.ReadBps)
+	m.wrHist.Push(s.Disk.WriteBps)
 	if s.Memory.PressureAvailable >= 0 {
-		m.pressHist.push(1 - float64(s.Memory.PressureAvailable)/100)
+		m.pressHist.Push(1 - float64(s.Memory.PressureAvailable)/100)
 	} else {
-		m.pressHist.push(s.Memory.UsedFraction())
+		m.pressHist.Push(s.Memory.UsedFraction())
 	}
-	m.swapHist.push(float64(s.Memory.SwapUsed))
+	m.swapHist.Push(float64(s.Memory.SwapUsed))
 	m.procWatts = 0
 	for i := range s.Processes {
 		m.procWatts += s.Processes[i].PowerW
@@ -294,21 +296,21 @@ func (m *Model) apply(s *metrics.Snapshot) {
 	if s.Power != nil {
 		watts = s.Power.Total
 	}
-	m.powerHist.push(watts)
+	m.powerHist.Push(watts)
 	m.energyJ += watts * s.Interval.Seconds()
 	for i, l := range s.CPU.Clusters {
 		if i < len(m.clusterHist) {
-			m.clusterHist[i].push(l.Busy())
+			m.clusterHist[i].Push(l.Busy())
 		}
 	}
 	m.table.rebuild(s.Processes)
 	if m.detailPID != 0 {
 		if p := m.findProc(m.detailPID); p != nil {
 			if m.detailHistPID != m.detailPID {
-				m.detailHist = newRing(historyLen)
+				m.detailHist = widget.NewRing(historyLen)
 				m.detailHistPID = m.detailPID
 			}
-			m.detailHist.push(p.CPU)
+			m.detailHist.Push(p.CPU)
 		}
 	}
 }
@@ -338,7 +340,7 @@ func (m *Model) rebuildTable() {
 }
 
 func (m *Model) resizeLearn() {
-	w, h := cardInner(m.w-2), cardBody(m.h-chromeH)
+	w, h := widget.CardInner(m.w-2), widget.CardBody(m.h-chromeH)
 	if w < 10 || h < 1 {
 		return
 	}
@@ -603,8 +605,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) openDetail(p *metrics.Process) {
 	m.detailPID = p.PID
-	m.detailHist = newRing(historyLen)
-	m.detailHist.push(p.CPU)
+	m.detailHist = widget.NewRing(historyLen)
+	m.detailHist.Push(p.CPU)
 	m.detailHistPID = p.PID
 }
 

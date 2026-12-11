@@ -13,6 +13,7 @@ import (
 
 	"github.com/arthurdaquinosilva/pulse/internal/config"
 	"github.com/arthurdaquinosilva/pulse/internal/ui"
+	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
 func TestUsageErrors(t *testing.T) {
@@ -85,7 +86,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "cfg"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("NO_COLOR", "")
-	t.Cleanup(func() { ui.SetTheme("dark") })
+	t.Cleanup(func() { style.Set("dark") })
 	return dir
 }
 

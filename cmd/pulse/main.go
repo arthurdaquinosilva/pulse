@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/arthurdaquinosilva/pulse/internal/termsetup" // must init before bubbletea
+	_ "github.com/arthurdaquinosilva/tuikit/termsetup" // must init before bubbletea
 )
 
 // version is set at build time via -ldflags "-X main.version=...".

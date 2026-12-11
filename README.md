@@ -129,7 +129,7 @@ Linux works on bare metal, in VMs and inside containers.
 ## How it works
 
 ```
-cmd/pulse            flags, --json, program start
+cmd/pulse            commands and flags: the UI, --json, record, replay, serve, doctor
 internal/darwin      probe.c  ── C calls into Mach / libproc / sysctl / IOKit
                      source.go ─ cgo bridge implementing metrics.Source
                      topology.go reconciles perf levels with device-tree clusters
@@ -138,10 +138,13 @@ internal/linux       parse.go ── pure parsers for /proc and /sys formats
 internal/platform    picks the Source for the running OS (build tags)
 internal/metrics     Source interface (raw cumulative counters) + Capabilities
                      Sampler: diffs two readings → rates & percentages → Snapshot
-internal/ui          Bubble Tea model, views, widgets (bars, area graphs, panels)
-internal/ansisvg     renders terminal frames as SVG for the screenshots above
-internal/format      bytes (IEC), rates, durations
+internal/ui          Bubble Tea model and pulse's views
+internal/doctor      pulse doctor; record, export and config are their own packages
 ```
+
+The look itself (cards, bars, graphs, header and tabs, themes, help and Learn screens, SVG screenshots) lives in
+**tuikit**, a separate module shared with sibling tools, so they all look and behave alike. Its design guide is
+`DESIGN.md` in that repository.
 
 The design rule is that **a `Source` only reads cumulative counters, and the `Sampler` does all the math.** The kernel never says "CPU is 40% busy". It says "this core has spent N ticks idle since boot", and a monitor divides the difference between two readings by the wall-clock time between them. Keeping that split makes the math testable against a fake source. Adding Linux took one new `Source` and almost no changes elsewhere. A `Capabilities` struct tells the UI which optional metrics exist, so it hides a column instead of showing zeros.
 
@@ -213,7 +216,7 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 - **Containers see the host's `/proc/meminfo`.** A container capped at 512 MiB on a 64 GiB host looks nearly empty to tools that only read `/proc`. pulse walks its cgroup path and uses the tightest limit along it, and counts the working set (usage minus inactive file cache), as `docker stats` does.
 - **RAPL counters wrap** every few minutes under load, at `max_energy_range_uj`. pulse detects the wrap and keeps a 64-bit total.
 - **SMC structs are 80 bytes, not what the headers suggest.** The `AppleSMC` user client takes a fixed-layout struct; one byte of padding off and every call fails quietly.
-- **Bubble Tea v1 probes the terminal's background colour in `init()`** and can stall 5 s on terminals that never reply. `internal/termsetup` turns the probe off, relying on Go's spec-defined package init order.
+- **Bubble Tea v1 probes the terminal's background colour in `init()`** and can stall 5 s on terminals that never reply. `tuikit/termsetup` turns the probe off, relying on Go's spec-defined package init order.
 
 ## Development
 

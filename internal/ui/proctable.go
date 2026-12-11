@@ -8,8 +8,11 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/arthurdaquinosilva/pulse/internal/format"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
+	"github.com/arthurdaquinosilva/tuikit/format"
+	"github.com/arthurdaquinosilva/tuikit/layout"
+	"github.com/arthurdaquinosilva/tuikit/style"
+	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
 // ------------------------------------------------------------- sorting ---
@@ -440,14 +443,14 @@ func renderTableHeader(cols []column, t *procTable) string {
 		}
 		var cell string
 		if c.right {
-			cell = fitLeft(title, c.w)
+			cell = layout.FitLeft(title, c.w)
 		} else {
-			cell = fit(title, c.w)
+			cell = layout.Fit(title, c.w)
 		}
 		if active {
-			b.WriteString(fg(cAccent).Render(cell))
+			b.WriteString(style.FG(style.C.Accent).Render(cell))
 		} else {
-			b.WriteString(sMuted.Render(cell))
+			b.WriteString(style.S.Muted.Render(cell))
 		}
 	}
 	return b.String()
@@ -479,13 +482,13 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool,
 				}
 			}
 			if c.right {
-				b.WriteString(fitLeft(txt, c.w))
+				b.WriteString(layout.FitLeft(txt, c.w))
 			} else {
-				b.WriteString(fit(txt, c.w))
+				b.WriteString(layout.Fit(txt, c.w))
 			}
 		}
-		return selectedStyle().
-			Render(fit(b.String(), rowW))
+		return style.Selected().
+			Render(layout.Fit(b.String(), rowW))
 	}
 
 	var b strings.Builder
@@ -498,24 +501,24 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool,
 			if r.p.Restricted {
 				b.WriteString(strings.Repeat(" ", c.w))
 			} else {
-				b.WriteString(bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU)))
+				b.WriteString(widget.Bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU)))
 			}
 		case colMemBar:
-			b.WriteString(bar(frac(float64(r.p.Memory), sc.mem), c.w, colMemApp))
+			b.WriteString(widget.Bar(frac(float64(r.p.Memory), sc.mem), c.w, colMemApp))
 		case colPowerBar:
-			b.WriteString(bar(frac(r.p.PowerW, sc.power), c.w, cYellow))
+			b.WriteString(widget.Bar(frac(r.p.PowerW, sc.power), c.w, style.C.Yellow))
 		case colDiskBar:
 			b.WriteString(diskBar(r.p, sc.disk, c.w))
 		case colCommand:
-			b.WriteString(fit(styledCommand(r, compact), c.w))
+			b.WriteString(layout.Fit(styledCommand(r, compact), c.w))
 		default:
 			txt, col := cellText(r, c)
 			if c.right {
-				txt = fitLeft(txt, c.w)
+				txt = layout.FitLeft(txt, c.w)
 			} else {
-				txt = fit(txt, c.w)
+				txt = layout.Fit(txt, c.w)
 			}
-			b.WriteString(fg(col).Render(txt))
+			b.WriteString(style.FG(col).Render(txt))
 		}
 	}
 	return b.String()
@@ -525,25 +528,25 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool,
 // split into reads (teal) and writes (orange).
 func diskBar(p *metrics.Process, of float64, w int) string {
 	if of <= 0 || !p.HasRusage {
-		return sFaint.Render(strings.Repeat(barFull, w))
+		return style.S.Faint.Render(strings.Repeat(style.BarFull, w))
 	}
-	return stackedBar([]segment{{p.DiskReadBps / of, colRead}, {p.DiskWriteBps / of, colWrite}}, w)
+	return widget.StackedBar([]widget.Segment{{Frac: p.DiskReadBps / of, Color: colRead}, {Frac: p.DiskWriteBps / of, Color: colWrite}}, w)
 }
 
 // cpuBarColor keeps bars calm (accent) until a process uses most of a core.
 func cpuBarColor(pct float64) lipgloss.Color {
 	switch {
 	case pct >= 90:
-		return cOrange
+		return style.C.Orange
 	case pct >= 40:
-		return cYellow
+		return style.C.Yellow
 	}
-	return cAccent
+	return style.C.Accent
 }
 
 func plainBar(frac float64, w int) string {
-	n := int(clampF(frac, 0, 1)*float64(w) + 0.5)
-	return strings.Repeat(barFull, n) + strings.Repeat(" ", w-n)
+	n := int(widget.Clamp(frac, 0, 1)*float64(w) + 0.5)
+	return strings.Repeat(style.BarFull, n) + strings.Repeat(" ", w-n)
 }
 
 const dash = "—"
@@ -552,34 +555,34 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 	p := r.p
 	switch c.id {
 	case colPID:
-		return strconv.Itoa(p.PID), cMuted
+		return strconv.Itoa(p.PID), style.C.Muted
 	case colOwner:
-		return format.Truncate(p.User, c.w), cMuted
+		return format.Truncate(p.User, c.w), style.C.Muted
 	case colState:
 		return string(rune(p.State)), stateColor(byte(p.State))
 	case colCPU:
 		if p.Restricted {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
 		return fmt.Sprintf("%.1f", p.CPU), cpuSeverity(p.CPU)
 	case colMem:
 		if p.Memory == 0 {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
 		return format.BytesShort(p.Memory), memSeverity(p.Memory)
 	case colMemPct:
 		if p.Memory == 0 {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
 		return fmt.Sprintf("%.1f", p.MemPct), memSeverity(p.Memory)
 	case colThreads:
 		if p.Threads == 0 {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
-		return strconv.Itoa(p.Threads), cMuted
+		return strconv.Itoa(p.Threads), style.C.Muted
 	case colIPC:
 		if p.IPC <= 0 {
-			return "", cFaint
+			return "", style.C.Faint
 		}
 		return fmt.Sprintf("%.2f", p.IPC), ipcColor(p.IPC)
 	case colDiskRead:
@@ -588,58 +591,58 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 		return ioCell(p.DiskWriteBps, p.HasRusage)
 	case colPower:
 		if !p.HasRusage {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
 		if p.PowerW < 0.005 {
-			return "·", cFaint
+			return "·", style.C.Faint
 		}
 		return fmt.Sprintf("%.2fW", p.PowerW), powerColor(p.PowerW)
 	case colTime:
 		if p.Restricted {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
-		return format.CPUTime(p.CPUTime), cMuted
+		return format.CPUTime(p.CPUTime), style.C.Muted
 	case colCommand:
-		return r.prefix + p.Command, cText
+		return r.prefix + p.Command, style.C.Text
 	case colRSS:
 		if p.RSS == 0 {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
-		return format.BytesShort(p.RSS), cSubtle
+		return format.BytesShort(p.RSS), style.C.Subtle
 	case colFaults:
 		if p.Restricted {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
 		if p.FaultsPS < 1 {
-			return "·", cFaint
+			return "·", style.C.Faint
 		}
-		return format.Count(p.FaultsPS), cSubtle
+		return format.Count(p.FaultsPS), style.C.Subtle
 	case colDiskReadTotal:
 		if !p.HasRusage {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
-		return format.BytesShort(p.DiskRead), cMuted
+		return format.BytesShort(p.DiskRead), style.C.Muted
 	case colDiskWriteTotal:
 		if !p.HasRusage {
-			return dash, cFaint
+			return dash, style.C.Faint
 		}
-		return format.BytesShort(p.DiskWritten), cMuted
+		return format.BytesShort(p.DiskWritten), style.C.Muted
 	}
-	return "", cText
+	return "", style.C.Text
 }
 
 func ioCell(v float64, known bool) (string, lipgloss.Color) {
 	if !known {
-		return dash, cFaint
+		return dash, style.C.Faint
 	}
 	if v < 1 {
-		return "·", cFaint
+		return "·", style.C.Faint
 	}
-	col := cSubtle
+	col := style.C.Subtle
 	if v >= 50<<20 {
-		col = cOrange
+		col = style.C.Orange
 	} else if v >= 5<<20 {
-		col = cYellow
+		col = style.C.Yellow
 	}
 	return format.RateShort(v), col
 }
@@ -670,11 +673,11 @@ func commandParts(p *metrics.Process) (name, args string) {
 }
 
 func styledCommand(r tableRow, compact bool) string {
-	pre := sFaint.Render(r.prefix)
+	pre := style.S.Faint.Render(r.prefix)
 	name, args := commandParts(r.p)
-	out := pre + sText.Render(name)
+	out := pre + style.S.Text.Render(name)
 	if !compact && args != "" {
-		out += "  " + sMuted.Render(args)
+		out += "  " + style.S.Muted.Render(args)
 	}
 	return out
 }
@@ -682,15 +685,15 @@ func styledCommand(r tableRow, compact bool) string {
 func stateColor(s byte) lipgloss.Color {
 	switch s {
 	case 'R':
-		return cGreen
+		return style.C.Green
 	case 'Z':
-		return cRed
+		return style.C.Red
 	case 'T':
-		return cYellow
+		return style.C.Yellow
 	case '?':
-		return cFaint
+		return style.C.Faint
 	}
-	return cMuted
+	return style.C.Muted
 }
 
 // ipcColor: high IPC means the core is retiring many instructions per clock
@@ -699,21 +702,21 @@ func stateColor(s byte) lipgloss.Color {
 func ipcColor(ipc float64) lipgloss.Color {
 	switch {
 	case ipc >= 2.5:
-		return cGreen
+		return style.C.Green
 	case ipc >= 0.6:
-		return cSubtle
+		return style.C.Subtle
 	}
-	return cYellow
+	return style.C.Yellow
 }
 
 func powerColor(w float64) lipgloss.Color {
 	switch {
 	case w >= 5:
-		return cOrange
+		return style.C.Orange
 	case w >= 1:
-		return cYellow
+		return style.C.Yellow
 	case w >= 0.05:
-		return cSubtle
+		return style.C.Subtle
 	}
-	return cMuted
+	return style.C.Muted
 }

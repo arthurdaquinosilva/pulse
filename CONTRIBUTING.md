@@ -10,7 +10,10 @@ make run              # build and start
 make check            # gofmt + vet + tests: run before every commit
 ```
 
-Go 1.26 or newer. On macOS you also need the Xcode Command Line Tools (cgo). For `make test-linux` you need Docker
+Go 1.26 or newer. The UI kit, [tuikit](https://github.com/arthurdaquinosilva/tuikit), is a private module for now:
+you need read access to it, and Go must fetch it directly rather than through the public proxy. The Makefile sets
+this up; for plain `go` commands, run `go env -w GOPRIVATE=github.com/arthurdaquinosilva/*` once. To change pulse
+and tuikit together, check tuikit out next to pulse and run `go work init . ../tuikit` (go.work is not committed). On macOS you also need the Xcode Command Line Tools (cgo). For `make test-linux` you need Docker
 (colima works).
 
 ## How the code is laid out
@@ -26,9 +29,10 @@ it has.
   to `metricstest.Fake` and `Demo`, then show it. Say where it comes from in the README tables and the Learn view.
 - **New parser.** Add a fixture test (see `internal/linux/source_test.go`) and a fuzz target (`fuzz_test.go`). Assume
   anything a user controls, such as process names and command lines, is hostile.
-- **UI.** Follow the card style: padded cards, one headline number, colour only where it carries meaning. Every view
-  must exactly fill terminals from 70×20 to 220×60 in every theme; `render_test.go` and `theme_test.go` check it.
-  Look at the result with `make screenshots`.
+- **UI.** Views are built from tuikit (cards, bars, graphs, the header and footer) and follow its `DESIGN.md`:
+  padded cards, one headline number, colour only where it carries meaning. Every view must exactly fill terminals from
+  70×20 to 220×60 in every theme; `render_test.go` and `theme_test.go` check it. Look at the result with
+  `make screenshots`. A change to a shared component belongs in tuikit, not in pulse.
 - **C code** (`internal/darwin/probe.c`). Release every CF and IOKit object, and run `make probe-check`, which fails on
   memory errors, undefined behaviour and leaked Mach ports.
 - **Flags.** Document new flags in `docs/pulse.1` and the completion scripts; `cmd/pulse/main_test.go` checks this.
