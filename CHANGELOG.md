@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 - **Hardware power and GPU.** On macOS, whole-machine power from the SMC and per-domain energy (CPU, GPU, ANE, DRAM,
   whichever the chip publishes) from IOReport, without root; GPU utilisation and memory from IOKit. On Linux,
@@ -76,7 +78,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.2.0...v0.3.0
