@@ -592,7 +592,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.table.move(d)
 		}
 	case tea.MouseButtonLeft:
-		if msg.Y <= 1 { // header row or the tab underline
+		if msg.Y >= 1 && msg.Y <= 2 { // tab row or its underline
 			if t, ok := m.tabAt(msg.X); ok {
 				m.switchTab(t)
 			}

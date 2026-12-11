@@ -1,6 +1,6 @@
 <div align="center">
 
-# ◆ pulse
+# pulse
 
 **A modern system monitor for macOS and Linux that explains what it shows.**
 

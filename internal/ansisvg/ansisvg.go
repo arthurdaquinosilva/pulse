@@ -319,7 +319,7 @@ func isBlock(r rune) bool { return r >= 0x2581 && r <= 0x2588 || r == '━' }
 func isLower(r rune) bool { return r >= 0x2581 && r <= 0x2588 }
 
 func isShape(r rune) bool {
-	return (r >= 0x2581 && r <= 0x258f) || strings.ContainsRune("─│╭╮╰╯├└┤┌┐┘━╸", r)
+	return (r >= 0x2580 && r <= 0x258f) || strings.ContainsRune("─│╭╮╰╯├└┤┌┐┘━╸╱╲", r)
 }
 
 // shape draws r as geometry; it reports false when r is not a shape glyph.
@@ -336,6 +336,9 @@ func shape(b *strings.Builder, r rune, x, y, w, h float64, fill string, inGraph 
 	case r >= 0x2581 && r <= 0x2588: // lower blocks ▁..█: k/8 of the height
 		k := float64(r-0x2580) / 8
 		fmt.Fprintf(b, `<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>`, x, y+h*(1-k), w+0.3, h*k+0.3, fill)
+		return true
+	case r == 0x2580: // upper half block ▀
+		fmt.Fprintf(b, `<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>`, x, y, w+0.3, h/2+0.3, fill)
 		return true
 	case r >= 0x2589 && r <= 0x258f: // left blocks ▉..▏: (0x2590-r)/8 of the width
 		k := float64(0x2590-r) / 8
@@ -357,6 +360,10 @@ func shape(b *strings.Builder, r rune, x, y, w, h float64, fill string, inGraph 
 	}
 	rad := w / 2
 	switch r {
+	case '╱':
+		line(fmt.Sprintf("M%.2f %.2fL%.2f %.2f", x, y+h, x+w, y))
+	case '╲':
+		line(fmt.Sprintf("M%.2f %.2fL%.2f %.2f", x, y, x+w, y+h))
 	case '─':
 		line(fmt.Sprintf("M%.2f %.2fH%.2f", x, cy, x+w))
 	case '│':

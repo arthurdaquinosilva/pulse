@@ -13,9 +13,9 @@ import (
 const (
 	minWidth  = 70
 	minHeight = 20
-	// Chrome: header row (logo, tabs, status), the rule that underlines the
-	// active tab, a blank row, then the body, then the footer.
-	chromeTop = 3
+	// Chrome: two header rows (logo with status, then tabs), the rule that
+	// underlines the active tab, a blank row, then the body, then the footer.
+	chromeTop = 4
 	chromeH   = chromeTop + 1
 )
 
@@ -35,7 +35,7 @@ func (m Model) View() string {
 	switch {
 	case m.snap == nil:
 		body = lipgloss.Place(bw, bodyH, lipgloss.Center, lipgloss.Center,
-			fg(cAccent).Bold(true).Render("◆ pulse")+"\n\n"+sMuted.Render("reading kernel counters…"))
+			logo()+"\n\n"+sMuted.Render("reading kernel counters…"))
 	case m.showHelp:
 		body = m.viewHelp(bw, bodyH)
 	case m.detailPID != 0:
@@ -77,13 +77,33 @@ func (m Model) View() string {
 
 // -------------------------------------------------------------- header ---
 
-const logoText = "◆ pulse"
+// The logo: "pulse" drawn two rows tall with half blocks, each letter a
+// shade between the accent blue and purple.
+var logoRows = [2][]string{
+	{"█▀█", "█ █", "█  ", "█▀▀", "█▀▀"},
+	{"█▀▀", "█▄█", "█▄▄", "▄▄█", "██▄"},
+}
+
+var logoShades = []lipgloss.Color{"#7aa2f7", "#8a9ef7", "#9a9af7", "#ab97f7", "#bb9af7"}
+
+// logoW is the logo's width in cells: five letters with one-cell gaps.
+var logoW = width(logoLine(0))
+
+func logoLine(row int) string {
+	var b strings.Builder
+	for i, letter := range logoRows[row] {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(logoShades[i%len(logoShades)]).Render(letter))
+	}
+	return b.String()
+}
+
+func logo() string { return logoLine(0) + "\n" + logoLine(1) }
 
 // tabStart is the column where the first tab label begins.
-var tabStart = 1 + width(logoText) + 4
-
-// headerStatusMin is the room kept for the live indicator on the right.
-const headerStatusMin = 14
+var tabStart = 1 + logoW + 3
 
 // tabSpan is one tab's label and where it sits on the header row.
 type tabSpan struct {
@@ -102,7 +122,7 @@ func tabLayout(w int) []tabSpan {
 			spans[i] = tabSpan{n, x}
 			x += width(n) + gap
 		}
-		return spans, x-gap+headerStatusMin <= w
+		return spans, x-gap+1 <= w
 	}
 	if spans, ok := try(tabNames[:], 3); ok {
 		return spans
@@ -131,16 +151,18 @@ func (m Model) activeTab() int {
 	return int(m.tab)
 }
 
+// viewHeader is two rows: the logo's top half with the status on the right,
+// then its bottom half with the tabs, which sit on the rule's underline.
 func (m Model) viewHeader() string {
-	var b strings.Builder
-	b.WriteString(" " + fg(cAccent).Bold(true).Render(logoText))
-	pos := 1 + width(logoText)
+	var tabs strings.Builder
+	tabs.WriteString(" " + logoLine(1))
+	pos := 1 + logoW
 	for i, sp := range tabLayout(m.w) {
-		b.WriteString(strings.Repeat(" ", sp.x-pos))
+		tabs.WriteString(strings.Repeat(" ", sp.x-pos))
 		if i == m.activeTab() {
-			b.WriteString(sBold.Render(sp.label))
+			tabs.WriteString(sBold.Render(sp.label))
 		} else {
-			b.WriteString(sMuted.Render(sp.label))
+			tabs.WriteString(sMuted.Render(sp.label))
 		}
 		pos = sp.x + width(sp.label)
 	}
@@ -156,11 +178,11 @@ func (m Model) viewHeader() string {
 		items = append(items, sMuted.Render("up ")+sSubtle.Render(format.Uptime(m.snap.Uptime)))
 	}
 	items = append(items, state)
-	left := b.String()
+	top := " " + logoLine(0)
 	for {
 		right := strings.Join(items, dot) + " "
-		if width(left)+width(right)+2 <= m.w || len(items) == 1 {
-			return spread(left, right, m.w)
+		if width(top)+width(right)+2 <= m.w || len(items) == 1 {
+			return spread(top, right, m.w) + "\n" + fit(tabs.String(), m.w)
 		}
 		items = items[1:]
 	}

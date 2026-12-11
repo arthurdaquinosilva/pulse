@@ -212,8 +212,8 @@ func TestTabClicksMatchLabels(t *testing.T) {
 			}
 		}
 		last := tabLayout(w)[numTabs-1]
-		if end := last.x + width(last.label) + headerStatusMin; end > w+1 && w >= 90 {
-			t.Errorf("w=%d: tabs end at %d, leaving no room for status", w, end)
+		if end := last.x + width(last.label); end > w {
+			t.Errorf("w=%d: tabs end at %d, past the edge", w, end)
 		}
 	}
 }
