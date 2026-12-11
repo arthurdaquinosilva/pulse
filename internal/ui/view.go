@@ -314,42 +314,26 @@ func (m Model) tableRows() int {
 // renderTable draws a process table into a card of w×h. compact shows only
 // the process name in the command column.
 func (m Model) renderTable(title, info string, ids []colID, w, h int, toolbar string, compact bool) string {
-	inner := widget.CardInner(w)
-	cols := fitColumns(m.supportedColumns(ids), inner)
 	t := m.table
-	head := tableHead(toolbar != "")
-	rows := max(0, widget.CardBody(h)-head)
-	t.scroll(rows)
-
-	body := make([]string, 0, h)
-	if toolbar != "" {
-		body = append(body, toolbar, "")
-	}
-	body = append(body, renderTableHeader(cols, &t))
 	sc := scaleOf(t.rows)
-	for i := 0; i < rows; i++ {
-		idx := t.offset + i
-		if idx >= len(t.rows) {
-			break
-		}
-		body = append(body, renderRow(t.rows[idx], cols, idx == t.cursor, inner, compact, sc))
+	tb := widget.Table{
+		Columns: tableColumns(m.supportedColumns(ids), &t),
+		Rows:    len(t.rows),
+		Cursor:  widget.Cursor{Pos: t.cursor, Offset: t.offset},
+		Cell: func(i int, wc widget.Column, sel bool) string {
+			c := columnOf(colID(wc.ID))
+			c.w = wc.Width
+			return renderCell(t.rows[i], c, sel, compact, sc)
+		},
+		Empty: "no processes",
 	}
-	if len(t.rows) == 0 {
-		msg := "no processes"
-		if t.filter != "" {
-			msg = fmt.Sprintf("no processes match %q", t.filter)
-		}
-		body = append(body, "", style.S.Muted.Render(msg))
+	if t.filter != "" {
+		tb.Empty = fmt.Sprintf("no processes match %q", t.filter)
 	}
-
-	if len(t.rows) > rows && rows > 0 {
-		pos := style.S.Muted.Render(fmt.Sprintf("%d–%d of %d", t.offset+1, min(t.offset+rows, len(t.rows)), len(t.rows)))
-		if info != "" {
-			info += style.S.Faint.Render("  ·  ")
-		}
-		info += pos
+	if toolbar != "" {
+		tb.Above = []string{toolbar, ""}
 	}
-	return widget.Card(title, info, body, w, h, false)
+	return tb.Render(title, info, w, h, false)
 }
 
 // supportedColumns drops columns whose data this OS cannot provide, rather

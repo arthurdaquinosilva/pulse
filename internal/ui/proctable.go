@@ -263,21 +263,9 @@ func (t *procTable) selected() *metrics.Process {
 
 // scroll adjusts the viewport so the cursor is visible in h rows.
 func (t *procTable) scroll(h int) {
-	if h <= 0 {
-		return
-	}
-	if t.cursor < t.offset {
-		t.offset = t.cursor
-	}
-	if t.cursor >= t.offset+h {
-		t.offset = t.cursor - h + 1
-	}
-	if max := len(t.rows) - h; t.offset > max {
-		t.offset = max
-	}
-	if t.offset < 0 {
-		t.offset = 0
-	}
+	c := widget.Cursor{Pos: t.cursor, Offset: t.offset}
+	c.Scroll(len(t.rows), h)
+	t.cursor, t.offset = c.Pos, c.Offset
 }
 
 // ------------------------------------------------------------- columns ---
@@ -367,161 +355,93 @@ var allColumns = []column{
 
 var compactColumns = []colID{colPID, colOwner, colCPU, colCPUBar, colMem, colPower, colCommand}
 
-// colGap is the whitespace between table columns.
-const colGap = 2
-
 const minCommandWidth = 24
 
-// fitColumns drops low-priority columns until everything fits in w, then
-// gives the remainder to COMMAND.
-func fitColumns(ids []colID, w int) []column {
-	var cols []column
+// tableColumns returns the columns ids name, as tuikit table columns:
+// COMMAND takes the width left over, and the column the table is sorted by
+// carries an arrow.
+func tableColumns(ids []colID, t *procTable) []widget.Column {
+	var out []widget.Column
 	for _, id := range ids {
 		for _, c := range allColumns {
-			if c.id == id {
-				cols = append(cols, c)
-			}
-		}
-	}
-	need := func(cs []column) int {
-		n := 0
-		for _, c := range cs {
-			if c.id == colCommand {
-				n += minCommandWidth
-			} else {
-				n += c.w + colGap
-			}
-		}
-		return n
-	}
-	for need(cols) > w {
-		worst := -1
-		for i, c := range cols {
-			if c.id == colCommand {
+			if c.id != id {
 				continue
 			}
-			if worst < 0 || c.prio > cols[worst].prio || (c.prio == cols[worst].prio && i > worst) {
-				worst = i
+			wc := widget.Column{ID: int(c.id), Title: c.title, Width: c.w, Right: c.right, Prio: c.prio}
+			if c.id == colCommand {
+				wc.Width, wc.Flex = minCommandWidth, true
 			}
-		}
-		if worst < 0 || cols[worst].prio == 0 {
-			break
-		}
-		cols = append(cols[:worst], cols[worst+1:]...)
-	}
-	used := 0
-	for _, c := range cols {
-		if c.id != colCommand {
-			used += c.w + colGap
-		}
-	}
-	for i := range cols {
-		if cols[i].id == colCommand {
-			cols[i].w = max(w-used, 8)
+			if c.sort == t.sort && c.sort != noSort && c.id != colMemPct && c.id != colDiskWrite {
+				wc.Active = true
+				if t.desc {
+					wc.Title += "▼"
+				} else {
+					wc.Title += "▲"
+				}
+			}
+			out = append(out, wc)
 		}
 	}
-	return cols
+	return out
+}
+
+// columnOf is the column with id.
+func columnOf(id colID) column {
+	for _, c := range allColumns {
+		if c.id == id {
+			return c
+		}
+	}
+	return column{id: id}
 }
 
 // ------------------------------------------------------------ rendering ---
 
-func renderTableHeader(cols []column, t *procTable) string {
-	var b strings.Builder
-	for i, c := range cols {
-		if i > 0 {
-			b.WriteString(strings.Repeat(" ", colGap))
-		}
-		title := c.title
-		active := c.sort == t.sort && c.sort != noSort &&
-			!(c.id == colMemPct) && !(c.id == colDiskWrite)
-		if active {
-			arrow := "▲"
-			if t.desc {
-				arrow = "▼"
-			}
-			title += arrow
-		}
-		var cell string
-		if c.right {
-			cell = layout.FitLeft(title, c.w)
-		} else {
-			cell = layout.Fit(title, c.w)
-		}
-		if active {
-			b.WriteString(style.FG(style.C.Accent).Render(cell))
-		} else {
-			b.WriteString(style.S.Muted.Render(cell))
-		}
-	}
-	return b.String()
-}
-
-func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool, sc rowScale) string {
-	gap := strings.Repeat(" ", colGap)
+// renderCell renders row r's column c, c.w wide; plain text when selected,
+// as the selection paints its own colours.
+func renderCell(r tableRow, c column, selected, compact bool, sc rowScale) string {
 	if selected {
-		var b strings.Builder
-		for i, c := range cols {
-			if i > 0 {
-				b.WriteString(gap)
-			}
-			txt, _ := cellText(r, c)
-			switch c.id {
-			case colCPUBar:
-				txt = plainBar(r.p.CPU/100, c.w)
-			case colMemBar:
-				txt = plainBar(frac(float64(r.p.Memory), sc.mem), c.w)
-			case colPowerBar:
-				txt = plainBar(frac(r.p.PowerW, sc.power), c.w)
-			case colDiskBar:
-				txt = plainBar(frac(r.p.DiskReadBps+r.p.DiskWriteBps, sc.disk), c.w)
-			case colCommand:
-				name, args := commandParts(r.p)
-				txt = r.prefix + name
-				if !compact && args != "" {
-					txt += "  " + args
-				}
-			}
-			if c.right {
-				b.WriteString(layout.FitLeft(txt, c.w))
-			} else {
-				b.WriteString(layout.Fit(txt, c.w))
-			}
-		}
-		return style.Selected().
-			Render(layout.Fit(b.String(), rowW))
-	}
-
-	var b strings.Builder
-	for i, c := range cols {
-		if i > 0 {
-			b.WriteString(gap)
-		}
+		txt, _ := cellText(r, c)
 		switch c.id {
 		case colCPUBar:
-			if r.p.Restricted {
-				b.WriteString(strings.Repeat(" ", c.w))
-			} else {
-				b.WriteString(widget.Bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU)))
-			}
+			txt = widget.PlainBar(r.p.CPU/100, c.w)
 		case colMemBar:
-			b.WriteString(widget.Bar(frac(float64(r.p.Memory), sc.mem), c.w, colMemApp))
+			txt = widget.PlainBar(frac(float64(r.p.Memory), sc.mem), c.w)
 		case colPowerBar:
-			b.WriteString(widget.Bar(frac(r.p.PowerW, sc.power), c.w, style.C.Yellow))
+			txt = widget.PlainBar(frac(r.p.PowerW, sc.power), c.w)
 		case colDiskBar:
-			b.WriteString(diskBar(r.p, sc.disk, c.w))
+			txt = widget.PlainBar(frac(r.p.DiskReadBps+r.p.DiskWriteBps, sc.disk), c.w)
 		case colCommand:
-			b.WriteString(layout.Fit(styledCommand(r, compact), c.w))
-		default:
-			txt, col := cellText(r, c)
-			if c.right {
-				txt = layout.FitLeft(txt, c.w)
-			} else {
-				txt = layout.Fit(txt, c.w)
+			name, args := commandParts(r.p)
+			txt = r.prefix + name
+			if !compact && args != "" {
+				txt += "  " + args
 			}
-			b.WriteString(style.FG(col).Render(txt))
 		}
+		return txt
 	}
-	return b.String()
+	switch c.id {
+	case colCPUBar:
+		if r.p.Restricted {
+			return strings.Repeat(" ", c.w)
+		}
+		return widget.Bar(r.p.CPU/100, c.w, cpuBarColor(r.p.CPU))
+	case colMemBar:
+		return widget.Bar(frac(float64(r.p.Memory), sc.mem), c.w, colMemApp)
+	case colPowerBar:
+		return widget.Bar(frac(r.p.PowerW, sc.power), c.w, style.C.Yellow)
+	case colDiskBar:
+		return diskBar(r.p, sc.disk, c.w)
+	case colCommand:
+		return layout.Fit(styledCommand(r, compact), c.w)
+	}
+	txt, col := cellText(r, c)
+	if c.right {
+		txt = layout.FitLeft(txt, c.w)
+	} else {
+		txt = layout.Fit(txt, c.w)
+	}
+	return style.FG(col).Render(txt)
 }
 
 // diskBar shows a process's share of the busiest process's disk traffic,
@@ -542,11 +462,6 @@ func cpuBarColor(pct float64) lipgloss.Color {
 		return style.C.Yellow
 	}
 	return style.C.Accent
-}
-
-func plainBar(frac float64, w int) string {
-	n := int(widget.Clamp(frac, 0, 1)*float64(w) + 0.5)
-	return strings.Repeat(style.BarFull, n) + strings.Repeat(" ", w-n)
 }
 
 const dash = "—"
