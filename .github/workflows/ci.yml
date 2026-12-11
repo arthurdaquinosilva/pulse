@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * 1" # weekly: new Go vulnerabilities, longer fuzzing
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -27,6 +32,58 @@ jobs:
         run: PULSE_REAL=1 go test ./internal/ui -run TestRealFrames -count=1 -v
       - name: build
         run: make build
+      - name: probe.c under ASan/UBSan, Mach port and heap leak checks
+        if: runner.os == 'macOS'
+        run: make probe-check
+      - name: cgroup limits in a capped container
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --memory 512m --cpus 1.5 --cpuset-cpus 0 \
+            -e PULSE_EXPECT_LIMITS=mem=536870912,cpu=1.5,cpus=1 -e GOFLAGS=-buildvcs=false \
+            -v "$PWD":/src -w /src golang:1.26-bookworm \
+            go test ./internal/linux -run TestLiveLimits -count=1 -v
+
+  lint:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest] # each OS compiles different files
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # The newest patch release: govulncheck reports standard-library
+          # issues fixed in it, which is what users should build with.
+          go-version: stable
+          check-latest: true
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: fuzz every parser
+        run: make fuzz FUZZTIME=${{ github.event_name == 'schedule' && '5m' || '15s' }}
+      - name: keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: internal/*/testdata/fuzz
 
   cross-compile:
     runs-on: ubuntu-latest

@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to pulse. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- **Hardware power and GPU.** On macOS, whole-machine power from the SMC and per-domain energy (CPU, GPU, ANE, DRAM,
+  whichever the chip publishes) from IOReport, without root; GPU utilisation and memory from IOKit. On Linux,
+  RAPL package/core/DRAM power (root on most distributions) with counter wrap-around handled, and AMD GPU utilisation.
+  Shown in the Energy tab, the CPU card and the System tab.
+- **Container awareness.** On Linux, pulse reads the cgroup v1/v2 limits that apply to it (the tightest along the
+  path), the cgroup's working set and CPU use against them, CFS throttling, and the CPU affinity mask. Shown in the
+  Overview, Memory and System views.
+- **Record and replay.** `pulse record FILE` samples without a UI; `pulse --record FILE` records while you watch;
+  `pulse replay FILE` plays it back with speed control. Recordings are compressed JSON lines that survive being cut
+  off mid-write.
+- **Prometheus exporter.** `pulse serve` exposes metrics at `/metrics`, bound to localhost by default, with optional
+  per-process series for the busiest processes.
+- **Streaming JSON.** `pulse --json --stream [-n N]` prints one snapshot per interval as JSON lines.
+- **Settings and session.** `~/.config/pulse/config.toml` (create it with `pulse config --init`) and a remembered
+  session: view, sort, tree mode and interval. New flags `--tab`, `--sort`, `--tree`, `--theme`, `--config`,
+  `--no-state`.
+- **Themes.** `dark`, `light`, `colorblind` (Okabe–Ito) and `mono`. `NO_COLOR` selects mono, which keeps meaning
+  through bold, reverse video and distinct glyphs for stacked bars.
+- **`pulse doctor`** checks which metrics work on this machine and explains the ones that don't (no RAPL access,
+  kernel without PSI, an unsupported GPU driver…), with what to do about it. Paste it into bug reports.
+- **`--debug FILE`** (UI, `record`, `serve`) writes a diagnostic log: system, settings, which optional metrics are
+  missing and why, and sample timings. It contains no process names.
+- Reference documentation for the JSON output ([docs/json.md](docs/json.md)) and the Prometheus metrics
+  ([docs/metrics.md](docs/metrics.md)), with a compatibility policy; tests fail if either falls out of date.
+- Shell completions (`pulse completion bash|zsh|fish`) and a man page, installed by `make install`.
+- Process state letters and `has_rusage` in JSON output.
+
+### Changed
+- **Breaking: the JSON output has a stable, versioned schema.** Every document now starts with `"schema": 1` and
+  the pulse version. All field names are snake_case with their unit as a suffix (`memory.used` → `memory.used_bytes`,
+  `cpu.total.user` → `cpu.total.user_ratio`, `system.MemTotal` → `system.memory_total_bytes`, …), and
+  `--json --stream` lines have the same shape as `--json` output. See [docs/json.md](docs/json.md).
+- One blank row above the logo, so the header no longer touches the terminal's top edge.
+- `pulse version` and exit status 2 for command-line mistakes.
+
+### Fixed
+- A corrupt or hostile `/proc/stat` or cpulist (`cpu99999999`, `0-4294967295`) no longer makes pulse allocate without
+  bound; CPU indices are capped at the kernel's own limit.
+- The tree view no longer drops processes whose parent links form a loop (possible while PIDs are being recycled).
+
+### Quality
+- Fuzz tests for every procfs/sysfs parser, `kern.procargs2` and the SVG renderer; CI fuzzes on every push and for
+  longer weekly.
+- `make probe-check`: the C probe runs under AddressSanitizer and UBSan, with Mach port and heap leak checks.
+- Benchmarks at 800 and 5000 processes (`make bench`), a live overhead measurement (`make overhead`) and a soak test
+  that fails if memory grows while processes churn.
+- CI adds staticcheck on Linux and macOS, govulncheck, a capped-container test and Dependabot.
+
+## [0.3.2] - 2026-12-11
+### Changed
+- Overview: a blank row between consecutive core strips, so three core types no longer run together.
+- README hero image rendered with headless Chrome (`make hero`).
+
+## [0.3.1] - 2026-12-11
+### Changed
+- A two-row "pulse" logo replaces the diamond; the header grows one row so tabs never compete with the status.
+
+## [0.3.0] - 2026-12-11
+### Added
+- Memory, Energy, Disk and Network tabs (keys 5–8), each with its own process table.
+
+## [0.2.0] - 2026-12-10
+### Changed
+- Redesigned UI: padded cards, one headline number per card, thin bars, a calmer palette.
+
+## [0.1.0] - 2026-12-10
+### Added
+- First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
+  System and Learn views; per-process IPC and power on macOS; `--json`.
+
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/arthurdaquinosilva/pulse/releases/tag/v0.1.0
