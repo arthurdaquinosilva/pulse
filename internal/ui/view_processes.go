@@ -99,7 +99,7 @@ func (m Model) viewDetail(w, h int) string {
 	}
 	sortProcs(children, sortCPU, true)
 	kids := len(children)
-	state := fg(stateColor(p.State)).Render(p.StateName())
+	state := fg(stateColor(byte(p.State))).Render(p.StateName())
 	if !p.Restricted {
 		state += sMuted.Render(fmt.Sprintf(" · %s, %d running", plural(p.Threads, "thread"), p.Running))
 	}

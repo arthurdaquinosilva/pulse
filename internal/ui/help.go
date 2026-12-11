@@ -18,7 +18,7 @@ var helpGroups = []bindingGroup{
 		{"5 6 7 8", "Memory · Energy · Disk · Network", ""},
 		{"tab ←/→", "next / previous view", ""},
 		{"space", "pause / resume sampling", ""},
-		{"+ / -", "slower / faster refresh", ""},
+		{"+ / -", "slower / faster refresh (replay: speed)", ""},
 		{"? h", "toggle this help", ""},
 		{"q ctrl+c", "quit", ""},
 	}},

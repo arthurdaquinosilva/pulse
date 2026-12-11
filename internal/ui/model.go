@@ -2,7 +2,9 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"time"
@@ -65,7 +67,22 @@ const historyLen = 600
 type Options struct {
 	Interval time.Duration
 	Version  string
+	Prefs    Prefs
+	// Replay marks a feed that plays back a recording: time comes from the
+	// snapshots, +/- change the playback speed, and signals are disabled
+	// because the processes are not live.
+	Replay bool
+	Speed  float64 // initial replay speed; 0 means 1
 }
+
+// Feed supplies snapshots: the live metrics.Sampler, or a recording being
+// played back. Sample returns io.EOF when a recording ends.
+type Feed interface {
+	Info() metrics.SystemInfo
+	Sample() (*metrics.Snapshot, error)
+}
+
+var speeds = []float64{0.25, 0.5, 1, 2, 4, 8, 16, 32, 64}
 
 type killRequest struct {
 	pid  int
@@ -75,7 +92,10 @@ type killRequest struct {
 
 // Model is the Bubble Tea model for the whole application.
 type Model struct {
-	sampler  *metrics.Sampler
+	feed     Feed
+	replay   bool
+	speed    float64 // replay speed, 1 = real time
+	ended    bool    // the recording has no more snapshots
 	info     metrics.SystemInfo
 	snap     *metrics.Snapshot
 	err      error
@@ -111,12 +131,13 @@ type Model struct {
 
 	pressHist *ring   // memory pressure: 1 − available fraction
 	swapHist  *ring   // swap used, bytes
-	powerHist *ring   // summed per-process power, watts
-	energyJ   float64 // energy summed over all processes since pulse started
+	powerHist *ring   // hardware power if measured, else summed per-process power, watts
+	energyJ   float64 // energy used since pulse started, same source as powerHist
+	procWatts float64 // per-process power summed, this interval
 }
 
-// New builds the model. The sampler must already be primed.
-func New(s *metrics.Sampler, opts Options) Model {
+// New builds the model. A live sampler must already be primed.
+func New(s Feed, opts Options) Model {
 	ti := textinput.New()
 	ti.Prompt = "/ "
 	ti.Placeholder = "name, command, user or PID"
@@ -127,7 +148,9 @@ func New(s *metrics.Sampler, opts Options) Model {
 
 	info := s.Info()
 	m := Model{
-		sampler:    s,
+		feed:       s,
+		replay:     opts.Replay,
+		speed:      1,
 		info:       info,
 		version:    opts.Version,
 		interval:   opts.Interval,
@@ -150,6 +173,10 @@ func New(s *metrics.Sampler, opts Options) Model {
 	for range info.Clusters {
 		m.clusterHist = append(m.clusterHist, newRing(historyLen))
 	}
+	if opts.Speed > 0 {
+		m.speed = opts.Speed
+	}
+	m.applyPrefs(opts.Prefs)
 	return m
 }
 
@@ -163,7 +190,7 @@ type snapMsg struct {
 }
 
 func (m Model) sampleCmd() tea.Cmd {
-	s := m.sampler
+	s := m.feed
 	return func() tea.Msg {
 		snap, err := s.Sample()
 		return snapMsg{snap, err}
@@ -171,7 +198,21 @@ func (m Model) sampleCmd() tea.Cmd {
 }
 
 func (m Model) tickCmd() tea.Cmd {
-	return tea.Tick(m.interval, func(t time.Time) tea.Msg { return tickMsg(t) })
+	return tea.Tick(m.tickInterval(), func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+// tickInterval is the wall time until the next snapshot: the refresh
+// interval when live; when replaying, the recorded interval scaled by the
+// playback speed.
+func (m Model) tickInterval() time.Duration {
+	if !m.replay {
+		return m.interval
+	}
+	d := m.interval
+	if m.snap != nil && m.snap.Interval > 0 {
+		d = m.snap.Interval
+	}
+	return max(20*time.Millisecond, time.Duration(float64(d)/m.speed))
 }
 
 // Init starts the sampling loop. The sampler took its baseline at startup,
@@ -207,6 +248,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.sampleCmd()
 
 	case snapMsg:
+		if m.replay && errors.Is(msg.err, io.EOF) {
+			m.ended, m.paused = true, true
+			m.setStatus("end of recording", false)
+			return m, m.tickCmd()
+		}
 		if msg.err != nil {
 			m.err = msg.err
 			m.setStatus("sampling failed: "+msg.err.Error(), true)
@@ -240,9 +286,13 @@ func (m *Model) apply(s *metrics.Snapshot) {
 		m.pressHist.push(s.Memory.UsedFraction())
 	}
 	m.swapHist.push(float64(s.Memory.SwapUsed))
-	watts := 0.0
+	m.procWatts = 0
 	for i := range s.Processes {
-		watts += s.Processes[i].PowerW
+		m.procWatts += s.Processes[i].PowerW
+	}
+	watts := m.procWatts
+	if s.Power != nil {
+		watts = s.Power.Total
 	}
 	m.powerHist.push(watts)
 	m.energyJ += watts * s.Interval.Seconds()
@@ -320,6 +370,19 @@ func (m *Model) switchTab(t tab) {
 }
 
 func (m *Model) changeInterval(dir int) {
+	if m.replay {
+		// In a replay, + plays faster (unlike live, where + means slower
+		// refresh: a longer interval).
+		idx := 0
+		for i, s := range speeds {
+			if s <= m.speed {
+				idx = i
+			}
+		}
+		m.speed = speeds[max(0, min(len(speeds)-1, idx+dir))]
+		m.setStatus(fmt.Sprintf("playback speed ×%g", m.speed), false)
+		return
+	}
 	idx := 0
 	for i, d := range intervals {
 		if d <= m.interval {
@@ -401,6 +464,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case " ", "p":
 		if key == "p" && m.tableVisible() {
 			break // p sorts by PID in tables
+		}
+		if m.ended {
+			m.setStatus("end of recording", false)
+			return m, nil
 		}
 		m.paused = !m.paused
 		if m.paused {
@@ -542,6 +609,10 @@ func (m *Model) openDetail(p *metrics.Process) {
 }
 
 func (m *Model) askKill(p *metrics.Process, force bool) {
+	if m.replay {
+		m.setStatus("this is a recording: its processes are not running here", true)
+		return
+	}
 	sig := syscall.SIGTERM
 	if force {
 		sig = syscall.SIGKILL
@@ -592,7 +663,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.table.move(d)
 		}
 	case tea.MouseButtonLeft:
-		if msg.Y >= 1 && msg.Y <= 2 { // tab row or its underline
+		if msg.Y >= 2 && msg.Y <= 3 { // tab row or its underline
 			if t, ok := m.tabAt(msg.X); ok {
 				m.switchTab(t)
 			}

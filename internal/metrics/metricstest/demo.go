@@ -23,6 +23,8 @@ type Demo struct {
 	vm    metrics.VMStats
 	net   metrics.NetIfRaw
 	disk  metrics.DiskRaw
+
+	energy [4]uint64 // CPU, GPU, ANE, DRAM, nJ
 }
 
 type demoProc struct {
@@ -203,6 +205,34 @@ func (d *Demo) Disk() (metrics.DiskRaw, error) {
 func (d *Demo) Filesystems() ([]metrics.FSUsage, error) {
 	const total = 994662584320
 	return []metrics.FSUsage{{Mount: "/", Device: "/dev/disk3s1s1", Type: "apfs", Total: total, Used: 612 << 30, Avail: total - 612<<30}}, nil
+}
+
+// Power implements metrics.PowerReader like a Mac with an SMC: a whole-
+// machine gauge, with the chip's domains as parts of it.
+func (d *Demo) Power() (metrics.PowerRaw, bool) {
+	t := d.t()
+	build := 0.5 + 0.5*math.Max(0, wave(t, 140, -0.6))
+	cpu := 3.2 + 9*build + 1.5*burst(t, 19, 0.3)
+	gpu := 1.1 + 0.6*wave(t, 47, 1) + 2.4*burst(t, 61, 2)
+	ane := 0.02 + 0.9*burst(t, 83, 0.5)
+	dram := 0.6 + 0.25*build
+	for i, w := range []float64{cpu, gpu, ane, dram} {
+		d.energy[i] += uint64(w * 1e9) // one second per step
+	}
+	system := cpu + gpu + ane + dram + 4.3 // SSD, fans, I/O, regulators
+	return metrics.PowerRaw{Domains: []metrics.PowerDomainRaw{
+		{Name: "System", Watts: system, Gauge: true},
+		{Name: "CPU", NJ: d.energy[0], Part: true},
+		{Name: "GPU", NJ: d.energy[1], Part: true},
+		{Name: "ANE", NJ: d.energy[2], Part: true},
+		{Name: "DRAM", NJ: d.energy[3], Part: true},
+	}}, true
+}
+
+// GPU implements metrics.GPUReader.
+func (d *Demo) GPU() (metrics.GPURaw, bool) {
+	t := d.t()
+	return metrics.GPURaw{Name: "Apple M4 Pro", Util: clamp(0.18+0.1*wave(t, 47, 1)+0.45*burst(t, 61, 2), 0, 1), MemUsed: 2100 << 20}, true
 }
 
 func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }

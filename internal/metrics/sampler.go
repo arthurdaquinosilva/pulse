@@ -39,6 +39,13 @@ type Sampler struct {
 
 	meta  map[procKey]procMeta
 	users map[uint32]string
+
+	limits     LimitsReader // optional readers, nil when not implemented
+	power      PowerReader
+	gpu        GPUReader
+	prevLimits LimitsRaw
+	hasLimits  bool
+	prevEnergy map[string]uint64
 }
 
 // NewSampler reads static system information and takes a baseline reading,
@@ -62,7 +69,12 @@ func NewSamplerWithClock(src Source, now func() time.Time) (*Sampler, error) {
 		prevProc: map[procKey]ProcRaw{},
 		meta:     map[procKey]procMeta{},
 		users:    map[uint32]string{},
+
+		prevEnergy: map[string]uint64{},
 	}
+	s.limits, _ = src.(LimitsReader)
+	s.power, _ = src.(PowerReader)
+	s.gpu, _ = src.(GPUReader)
 	if _, err := s.Sample(); err != nil {
 		return nil, err
 	}
@@ -112,6 +124,8 @@ func (s *Sampler) Sample() (*Snapshot, error) {
 	if vols, err := s.src.Filesystems(); err == nil {
 		snap.Disk.Volumes = vols
 	}
+
+	s.optional(snap, dt)
 
 	procs, err := s.src.Processes()
 	if err != nil {
@@ -306,6 +320,67 @@ func (s *Sampler) disk(d DiskRaw, dt float64) DiskSnapshot {
 	return out
 }
 
+// ----------------------------------------------------------- Optional ----
+
+func (s *Sampler) optional(snap *Snapshot, dt float64) {
+	if s.limits != nil {
+		if l, ok := s.limits.Limits(); ok {
+			snap.Limits = s.limitsSnap(l, dt)
+		} else {
+			s.hasLimits = false
+		}
+	}
+	if s.power != nil {
+		if p, ok := s.power.Power(); ok {
+			snap.Power = s.powerSnap(p, dt)
+		}
+	}
+	if s.gpu != nil {
+		if g, ok := s.gpu.GPU(); ok {
+			snap.GPU = &GPUSnapshot{Name: g.Name, Util: clamp01(g.Util), MemUsed: g.MemUsed}
+		}
+	}
+}
+
+func (s *Sampler) limitsSnap(l LimitsRaw, dt float64) *LimitsSnapshot {
+	out := &LimitsSnapshot{
+		Source: l.Source, Path: l.Path,
+		MemLimit: l.MemLimit, MemUsage: l.MemUsage, MemUsed: sub(l.MemUsage, l.MemReclaimable),
+		CPULimit: l.CPUQuota, AllowedCPUs: l.AllowedCPUs,
+	}
+	if p := s.prevLimits; s.hasLimits && dt > 0 {
+		if l.HasCPUUsage && p.HasCPUUsage {
+			out.CPUUsed = float64(delta(l.CPUUsageNS, p.CPUUsageNS)) / (dt * 1e9)
+		}
+		if n := delta(l.Periods, p.Periods); n > 0 {
+			out.ThrottledPct = float64(delta(l.Throttled, p.Throttled)) / float64(n) * 100
+		}
+	}
+	s.prevLimits, s.hasLimits = l, true
+	return out
+}
+
+func (s *Sampler) powerSnap(p PowerRaw, dt float64) *PowerSnapshot {
+	out := &PowerSnapshot{Domains: make([]PowerDomain, 0, len(p.Domains))}
+	next := make(map[string]uint64, len(p.Domains))
+	for _, d := range p.Domains {
+		w := d.Watts
+		if !d.Gauge {
+			next[d.Name] = d.NJ
+			w = 0
+			if prev, ok := s.prevEnergy[d.Name]; ok {
+				w = rate(d.NJ, prev, dt) / 1e9
+			}
+		}
+		out.Domains = append(out.Domains, PowerDomain{Name: d.Name, Watts: w, Part: d.Part})
+		if !d.Part {
+			out.Total += w
+		}
+	}
+	s.prevEnergy = next
+	return out
+}
+
 // ---------------------------------------------------------- Processes ----
 
 func (s *Sampler) processes(raw []ProcRaw, dt float64, memTotal uint64) ([]Process, TaskSummary) {
@@ -333,7 +408,7 @@ func (s *Sampler) processes(raw []ProcRaw, dt float64, memTotal uint64) ([]Proce
 			Name:         meta.name,
 			Command:      meta.command,
 			Path:         meta.path,
-			State:        stateLetter(r),
+			State:        ProcState(stateLetter(r)),
 			Nice:         r.Nice,
 			Priority:     r.Priority,
 			CPUTime:      time.Duration(r.UserNS + r.SystemNS),

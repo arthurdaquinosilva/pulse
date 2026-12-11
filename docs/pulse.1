@@ -1,0 +1,217 @@
+.TH PULSE 1 2026-12-11 "pulse" "User Commands"
+.SH NAME
+pulse \- a system monitor that explains what it shows
+.SH SYNOPSIS
+.B pulse
+.RI [ flags ]
+.br
+.B pulse record
+.RI [ flags ] " file"
+.br
+.B pulse replay
+.RI [ flags ] " file"
+.br
+.B pulse serve
+.RI [ flags ]
+.br
+.B pulse doctor
+.br
+.B pulse config
+.RB [ \-\-init ]
+.br
+.B pulse completion
+.BR bash | zsh | fish
+.SH DESCRIPTION
+.B pulse
+is an interactive monitor for macOS and Linux in the spirit of
+.BR htop (1).
+It reads every value straight from the kernel (Mach, libproc, sysctl and
+IOKit on macOS;
+.I /proc
+and
+.I /sys
+on Linux) and explains what each one means in its
+.B Learn
+view.
+.PP
+Views: Overview, Processes, System, Learn, Memory, Energy, Disk and Network.
+Press
+.B ?
+inside pulse for every key binding.
+.SH OPTIONS
+.TP
+.BI \-i " interval"
+Refresh interval, such as 500ms or 2s. The minimum is 250ms.
+.TP
+.BI \-\-tab " view"
+Open a view at startup: overview, processes, system, learn, memory, energy,
+disk or network.
+.TP
+.BI \-\-sort " column"
+Sort the process table by cpu, memory, power, ipc, disk, threads, time, pid,
+name or user.
+.TP
+.B \-\-tree
+Start the process table in tree view.
+.TP
+.BI \-\-theme " name"
+Colour theme: dark (the default), light, colorblind (the Okabe\(enIto palette,
+distinguishable with any common colour\-vision deficiency) or mono (no colour;
+emphasis by bold, faint and reverse video).
+.TP
+.BI \-\-record " file"
+Also record every snapshot to
+.IR file ,
+for
+.BR "pulse replay" .
+.TP
+.B \-\-json
+Print one snapshot as JSON and exit.
+.TP
+.B \-\-stream
+With
+.BR \-\-json :
+print a snapshot every interval, one JSON object per line.
+.TP
+.BI \-n " count"
+With
+.BR "\-\-json \-\-stream" :
+stop after
+.I count
+snapshots.
+.TP
+.BI \-\-config " file"
+Read settings from
+.I file
+instead of the default (see
+.BR FILES ).
+.TP
+.B \-\-no\-state
+Neither restore nor save the last session.
+.TP
+.B \-\-no\-mouse
+Disable mouse support.
+.TP
+.BI \-\-debug " file"
+Append a diagnostic log to
+.IR file :
+the system, the settings in effect, which optional metrics are missing and why,
+and the time each sample took. It contains no process names. Also accepted by
+.B record
+and
+.BR serve .
+.TP
+.B \-\-version
+Print the version and exit.
+.SH COMMANDS
+.TP
+.B record \fR[\fB\-i \fIinterval\fR] [\fB\-d \fIduration\fR] [\fB\-n \fIcount\fR] [\fB\-q\fR] \fIfile
+Record snapshots to
+.I file
+without the UI, until interrupted, for
+.IR duration ,
+or for
+.I count
+snapshots. Recordings are gzip\-compressed JSON lines and stay readable if
+pulse is killed while writing.
+.TP
+.B replay \fR[\fB\-\-speed \fIfactor\fR] \fIfile
+Play a recording back in the UI. Time comes from the recording;
+.B +
+and
+.B \-
+change the playback speed and
+.B space
+pauses. Signals are disabled: the recorded processes are not running.
+.TP
+.B serve \fR[\fB\-\-listen \fIaddress\fR] [\fB\-i \fIinterval\fR] [\fB\-\-top \fIn\fR]
+Serve metrics in the Prometheus text format at
+.BI http:// address /metrics\fR.
+The default address, 127.0.0.1:9842, accepts local scrapers only; use
+.B :9842
+to accept remote ones.
+.B \-\-top
+also exports the
+.I n
+busiest processes, each as its own series.
+.TP
+.B doctor
+Check which metrics work on this machine. Each line is marked
+working (\[u2713]), partial (!), unavailable (\[u2717]) or not applicable
+(\[en]), with the reason and, where something can be done, what.
+Include its output in bug reports.
+.TP
+.B config \fR[\fB\-\-init\fR]
+Show where the settings and session files are, or create a settings file
+with every option documented.
+.TP
+.B completion bash\fR|\fBzsh\fR|\fBfish
+Print a shell completion script. For example, for zsh:
+.B pulse completion zsh > \(dq${fpath[1]}/_pulse\(dq
+.SH KEYS
+.TP
+.B 1\(en8, tab
+Switch view.
+.TP
+.B \(ua \(da j k, enter
+Select a process; open its details.
+.TP
+.B /
+Filter by name, command, user or PID.
+.TP
+.B c m w i d T p n, r
+Sort by CPU, memory, power, IPC, disk, CPU time, PID or name; reverse.
+.TP
+.B t, u
+Tree view; only your own processes.
+.TP
+.B x, X
+Send SIGTERM or SIGKILL to the selected process, after confirmation.
+.TP
+.B space, + \-
+Pause; change the refresh interval (in a replay: the speed).
+.TP
+.B ?, q
+Help; quit.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/pulse/config.toml
+Settings, written by you (default
+.IR ~/.config/pulse/config.toml ,
+on macOS too).
+.B pulse config \-\-init
+creates one listing every setting.
+.TP
+.I $XDG_STATE_HOME/pulse/state.json
+The last session's view, sort, tree mode and interval, restored at startup
+unless the settings file pins them or says
+.BR "remember = false" .
+Default
+.IR ~/.local/state/pulse/state.json .
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+When set and no theme is chosen, use the mono theme.
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
+Base directories for the files above.
+.SH PRIVILEGES
+pulse needs no special rights. With
+.BR sudo ,
+it also shows CPU and memory details of other users' processes on macOS,
+and on most Linux distributions whole\-package power, which the kernel
+restricts to root since CVE\-2020\-8694.
+.SH EXIT STATUS
+0 on success, 1 on an error, 2 on a command\-line mistake.
+.SH EXAMPLES
+.TP
+.B pulse \-\-tab memory \-\-theme light
+.TP
+.B pulse \-\-json \-\-stream \-i 2s | jq \-c \(aq.snapshot.cpu.total\(aq
+.TP
+.B pulse record \-d 1h \-i 2s overnight.pulse && pulse replay \-\-speed 32 overnight.pulse
+.SH SEE ALSO
+.BR htop (1),
+.BR top (1),
+.BR ps (1),
+.BR proc (5)

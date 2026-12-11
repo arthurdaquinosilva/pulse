@@ -165,6 +165,11 @@ func (m Model) memPressureCard(w, h int) string {
 		kvRow("Paging", lw, rate(s.FaultsPS, " faults/s")+sep+rate(s.PageinsPS, " in/s")+sep+
 			pagingColor(s.PageoutsPS).Render(format.Count(s.PageoutsPS))+sMuted.Render(" out/s")),
 	}
+	if l := m.limits(); l != nil && l.MemLimit > 0 {
+		f := l.MemFraction()
+		txt := sSubtle.Render(format.Bytes(l.MemUsed)) + sMuted.Render(" of "+format.Bytes(l.MemLimit))
+		stats = append([]string{kvRow("Limit", lw, bar(f, max(6, min(20, inner-lw-width(txt)-2)), severity(f))+"  "+txt)}, stats...)
+	}
 	if m.info.OS == "darwin" {
 		stats = append(stats, kvRow("Compression", lw, rate(s.CompressionsPS, " compressed/s")+sep+rate(s.DecompressionsPS, " decompressed/s")))
 	} else {
@@ -184,12 +189,18 @@ func (m Model) memPressureCard(w, h int) string {
 
 func (m Model) viewEnergy(w, h int) string {
 	topH, _ := m.resourceLayout(w, h)
+	hw := m.snap.Power != nil
 	var top string
-	if m.info.Caps.ProcEnergy {
+	switch {
+	case m.info.Caps.ProcEnergy:
 		top = sideBySide(w,
 			func(w int) string { return m.powerCard(w, topH) },
 			func(w int) string { return m.powerShareCard(w, topH) })
-	} else {
+	case hw:
+		top = sideBySide(w,
+			func(w int) string { return m.powerCard(w, topH) },
+			func(w int) string { return m.noEnergyCard(w, topH) })
+	default:
 		top = m.noEnergyCard(w, topH)
 	}
 	title := "Processes by power"
@@ -199,6 +210,24 @@ func (m Model) viewEnergy(w, h int) string {
 	return m.resourceView(top, title, energyColumns, w, h)
 }
 
+// domainColor gives each hardware power domain a stable colour.
+func domainColor(name string) lipgloss.Color {
+	switch {
+	case name == "CPU" || name == "Cores" || strings.HasPrefix(name, "Package"):
+		return cBlue
+	case name == "GPU" || name == "Graphics":
+		return cPurple
+	case name == "ANE":
+		return cTeal
+	case name == "DRAM":
+		return cYellow
+	}
+	return cMuted
+}
+
+// powerCard shows total power over time. With hardware meters (SMC, IOReport
+// or RAPL) the headline is what the machine draws; otherwise it is the sum
+// of what the kernel bills to processes.
 func (m Model) powerCard(w, h int) string {
 	inner := cardInner(w)
 	hist := m.powerHist.last(inner)
@@ -211,14 +240,48 @@ func (m Model) powerCard(w, h int) string {
 	if len(hist) > 0 {
 		avg /= float64(len(hist))
 	}
-	head := sBig.Render(fmt.Sprintf("%.2f W", now)) + sMuted.Render("  across all processes")
+	pw := m.snap.Power
+	scope := "across all processes"
+	if pw != nil {
+		scope = "whole package"
+		if _, ok := pw.Watts("System"); ok {
+			scope = "whole machine"
+		} else if _, ok := pw.Watts("Platform"); ok {
+			scope = "whole platform"
+		}
+	}
+	head := sBig.Render(fmt.Sprintf("%.2f W", now)) + sMuted.Render("  "+scope)
 	right := sMuted.Render("avg ") + sSubtle.Render(fmt.Sprintf("%.2f W", avg)) + sFaint.Render("  ·  ") +
 		sMuted.Render("peak ") + sSubtle.Render(fmt.Sprintf("%.2f W", pk))
 
-	foot := []string{
-		kvRow("Energy used", 13, sSubtle.Render(energyText(m.energyJ))+sMuted.Render(" since pulse started")),
-		sMuted.Render("Estimated by the kernel from CPU and GPU activity."),
+	var foot []string
+	if pw != nil {
+		var parts []string
+		for _, d := range pw.Domains {
+			if d.Name == "System" || d.Name == "Platform" {
+				continue
+			}
+			parts = append(parts, dot(domainColor(d.Name))+" "+sMuted.Render(d.Name+" ")+sSubtle.Render(fmt.Sprintf("%.2f W", d.Watts)))
+		}
+		if g := m.snap.GPU; g != nil {
+			parts = append(parts, sMuted.Render("GPU busy ")+sSubtle.Render(format.Percent(g.Util*100)))
+		}
+		if len(parts) > 0 {
+			foot = append(foot, strings.Join(parts, "   "))
+		}
 	}
+	foot = append(foot, kvRow("Energy used", 13, sSubtle.Render(energyText(m.energyJ))+sMuted.Render(" since pulse started")))
+	switch {
+	case pw != nil && m.info.Caps.ProcEnergy:
+		foot = append(foot, kvRow("Processes", 13, sSubtle.Render(fmt.Sprintf("%.2f W", m.procWatts))+
+			sMuted.Render(" billed to processes by the kernel")))
+	case pw == nil:
+		foot = append(foot, sMuted.Render("Estimated by the kernel from CPU and GPU activity."))
+	}
+	if pw != nil {
+		foot = append(foot, sMuted.Render(powerSourceNote(m.info.OS, pw)))
+	}
+
 	body := []string{spread(head, right, inner), ""}
 	if g := cardBody(h) - len(body) - 1 - len(foot); g >= 1 {
 		norm, _ := normalize(hist, 1)
@@ -227,6 +290,17 @@ func (m Model) powerCard(w, h int) string {
 	}
 	body = append(body, foot...)
 	return panel("Power", sMuted.Render(m.windowLabel(inner)), body, w, h, false)
+}
+
+// powerSourceNote says which meter the power figures come from.
+func powerSourceNote(goos string, pw *metrics.PowerSnapshot) string {
+	if goos == "darwin" {
+		if _, ok := pw.Watts("System"); ok {
+			return "Measured by the SMC at the power supply; parts from IOReport."
+		}
+		return "Measured by the chip's energy counters (IOReport)."
+	}
+	return "Measured by the CPU's RAPL energy counters."
 }
 
 // energyText shows joules in the most readable unit.
@@ -239,8 +313,6 @@ func energyText(j float64) string {
 	}
 	return fmt.Sprintf("%.2f J", j)
 }
-
-var shareColors = []lipgloss.Color{cYellow, cOrange, cPurple, cBlue, cTeal}
 
 func (m Model) powerShareCard(w, h int) string {
 	inner := cardInner(w)
@@ -287,8 +359,11 @@ func (m Model) noEnergyCard(w, h int) string {
 	inner := cardInner(w)
 	text := []string{
 		"Linux does not attribute energy to individual processes, so there is no per-process power column here.",
-		"CPU time is the main driver of a process's energy use, so the table below ranks processes by it. " +
-			"Whole-package power is available on many machines through RAPL (/sys/class/powercap) and is on the roadmap.",
+		"CPU time is the main driver of a process's energy use, so the table below ranks processes by it.",
+	}
+	if m.snap.Power == nil {
+		text = append(text, "Whole-package power comes from the CPU's RAPL counters (/sys/class/powercap). "+
+			"Most distributions let only root read them since CVE-2020-8694: run pulse with sudo to see it.")
 	}
 	body := []string{sBig.Render("Energy is not reported per process on Linux"), ""}
 	for i, t := range text {

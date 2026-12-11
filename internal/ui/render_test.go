@@ -13,12 +13,12 @@ import (
 	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
 )
 
-func newTestModel(t *testing.T, w, h int) Model {
+func newTestModel(t testing.TB, w, h int) Model {
 	t.Helper()
 	return newTestModelFrom(t, metricstest.New(), w, h)
 }
 
-func newTestModelFrom(t *testing.T, src metrics.Source, w, h int) Model {
+func newTestModelFrom(t testing.TB, src metrics.Source, w, h int) Model {
 	t.Helper()
 	s, err := metrics.NewSampler(src)
 	if err != nil {
@@ -79,8 +79,9 @@ func checkFrame(t *testing.T, name string, frame string, w, h int) {
 func TestFramesFitTerminal(t *testing.T) {
 	sizes := [][2]int{{70, 20}, {90, 30}, {120, 36}, {160, 48}, {220, 60}}
 	sources := map[string]func() metrics.Source{
-		"mac":   func() metrics.Source { return metricstest.New() },
-		"linux": func() metrics.Source { return metricstest.NewLinux() },
+		"mac":       func() metrics.Source { return metricstest.New() },
+		"linux":     func() metrics.Source { return metricstest.NewLinux() },
+		"container": func() metrics.Source { return metricstest.NewContainer() },
 	}
 	for osName, mk := range sources {
 		for _, sz := range sizes {
@@ -215,5 +216,49 @@ func TestTabClicksMatchLabels(t *testing.T) {
 		if end := last.x + width(last.label); end > w {
 			t.Errorf("w=%d: tabs end at %d, past the edge", w, end)
 		}
+	}
+}
+
+func TestContainerLimitsShown(t *testing.T) {
+	m := newTestModelFrom(t, metricstest.NewContainer(), 160, 48)
+	l := m.snap.Limits
+	if l == nil || l.MemUsed != 1600<<20 || l.CPULimit != 1.5 {
+		t.Fatalf("limits: %+v", l)
+	}
+	for name, v := range map[string]Model{"overview": m, "system": press(m, "3"), "memory": press(m, "5")} {
+		frame := ansi.Strip(v.View())
+		for _, want := range map[string][]string{
+			"overview": {"of 1.5 CPUs", "2.00 GiB limit", "throttled 30%"},
+			"system":   {"cgroup v2", "2 of 8 cores"},
+			"memory":   {"Limit"},
+		}[name] {
+			if !strings.Contains(frame, want) {
+				t.Errorf("%s view lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestHardwarePowerShown(t *testing.T) {
+	f := metricstest.NewLinux()
+	f.PowerDomains, f.GPUName = []string{"Package", "DRAM"}, "AMD GPU"
+	m := newTestModelFrom(t, f, 160, 48)
+	energy := ansi.Strip(press(m, "6").View())
+	for _, want := range []string{"whole package", "Package", "DRAM", "RAPL", "GPU busy 40%"} {
+		if !strings.Contains(energy, want) {
+			t.Errorf("energy view lacks %q", want)
+		}
+	}
+	if strings.Contains(energy, "sudo") {
+		t.Error("energy view asks for sudo although power is readable")
+	}
+	if !strings.Contains(ansi.Strip(m.View()), "gpu 40%") {
+		t.Error("overview lacks GPU utilisation")
+	}
+	if !strings.Contains(ansi.Strip(press(m, "3").View()), "AMD GPU") {
+		t.Error("system view lacks the GPU")
+	}
+	if !strings.Contains(ansi.Strip(press(newTestModelFrom(t, metricstest.NewLinux(), 160, 48), "6").View()), "sudo") {
+		t.Error("linux without RAPL access should explain how to get it")
 	}
 }

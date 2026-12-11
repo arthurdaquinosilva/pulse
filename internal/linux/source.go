@@ -26,10 +26,22 @@ type Source struct {
 	pageSize uint64
 	btime    int64
 	ncpu     int
+
+	// affinity counts the CPUs pulse may run on; nil when unknown. Only
+	// the live system has one: a fixture root cannot describe the calling
+	// thread's scheduler mask.
+	affinity func() int
+
+	rapl       []*raplZone
+	raplProbed bool
 }
 
 // New returns a Source for the running system.
-func New() *Source { return NewAt("/") }
+func New() *Source {
+	s := NewAt("/")
+	s.affinity = schedAffinity
+	return s
+}
 
 // NewAt returns a Source that reads proc/, sys/ and etc/ under root.
 func NewAt(root string) *Source {

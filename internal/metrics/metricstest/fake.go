@@ -14,6 +14,12 @@ type Fake struct {
 	Info  metrics.SystemInfo
 	Procs int
 	step  uint64
+
+	// Optional sections; zero values mean "not available".
+	Churn        bool               // replace a fifth of the processes on every read
+	Container    *metrics.LimitsRaw // advanced by 0.5 CPU-seconds per read
+	PowerDomains []string           // each draws 1 W more than the last
+	GPUName      string             // reports 40% utilisation
 }
 
 // New returns a Fake with a 3-cluster, 12-core topology.
@@ -37,6 +43,17 @@ func New() *Fake {
 			BootTime:   time.Now().Add(-50 * time.Hour),
 		},
 	}
+}
+
+// NewContainer returns a Linux Fake confined by a cgroup: 1.5 CPUs,
+// 2 GiB of memory and two allowed cores.
+func NewContainer() *Fake {
+	f := NewLinux()
+	f.Container = &metrics.LimitsRaw{
+		Source: "cgroup v2", Path: "/", MemLimit: 2 << 30, MemUsage: 1800 << 20, MemReclaimable: 200 << 20,
+		HasMemUsage: true, CPUQuota: 1.5, HasCPUUsage: true, AllowedCPUs: 2,
+	}
+	return f
 }
 
 // NewLinux returns a Fake that looks like an 8-thread x86 Linux box with
@@ -95,9 +112,16 @@ func (f *Fake) Processes() ([]metrics.ProcRaw, error) {
 		if i > 10 {
 			ppid = (i % 10) + 2
 		}
+		pstart := start
+		if f.Churn && i%5 == 4 {
+			// Short-lived processes: a fresh PID and start time every read,
+			// as on a build machine spawning compilers.
+			pid = 1_000_000 + int(f.step)*f.Procs + i
+			pstart = start.Add(time.Duration(f.step) * time.Second)
+		}
 		out[i] = metrics.ProcRaw{
 			PID: pid, PPID: ppid, UID: 501, Status: 2,
-			Name: fmt.Sprintf("proc-%03d", pid), Start: start,
+			Name: fmt.Sprintf("proc-%03d", pid), Start: pstart,
 			HasTask: i%7 != 0, HasRusage: i%7 != 0,
 			Threads: 1 + i%9, RunningThreads: i % 2,
 			UserNS:   f.step * uint64(i) * 1_000_000,
@@ -132,4 +156,35 @@ func (f *Fake) Disk() (metrics.DiskRaw, error) {
 
 func (f *Fake) Filesystems() ([]metrics.FSUsage, error) {
 	return []metrics.FSUsage{{Mount: "/", Device: "/dev/disk3s1", Type: "apfs", Total: 500 << 30, Used: 300 << 30, Avail: 200 << 30}}, nil
+}
+
+// Limits implements metrics.LimitsReader.
+func (f *Fake) Limits() (metrics.LimitsRaw, bool) {
+	if f.Container == nil {
+		return metrics.LimitsRaw{}, false
+	}
+	l := *f.Container
+	l.CPUUsageNS = f.step * 500_000_000
+	l.Periods, l.Throttled = f.step*10, f.step*3
+	return l, true
+}
+
+// Power implements metrics.PowerReader.
+func (f *Fake) Power() (metrics.PowerRaw, bool) {
+	if len(f.PowerDomains) == 0 {
+		return metrics.PowerRaw{}, false
+	}
+	var p metrics.PowerRaw
+	for i, name := range f.PowerDomains {
+		p.Domains = append(p.Domains, metrics.PowerDomainRaw{Name: name, NJ: f.step * uint64(i+1) * 1e9})
+	}
+	return p, true
+}
+
+// GPU implements metrics.GPUReader.
+func (f *Fake) GPU() (metrics.GPURaw, bool) {
+	if f.GPUName == "" {
+		return metrics.GPURaw{}, false
+	}
+	return metrics.GPURaw{Name: f.GPUName, Util: 0.4, MemUsed: 3 << 30}, true
 }

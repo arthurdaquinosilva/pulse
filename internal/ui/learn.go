@@ -242,11 +242,45 @@ var topics = []topic{
 		},
 	},
 	{
-		title:  "Power",
+		title:  "Power per process",
 		os:     "darwin",
 		source: "proc_pid_rusage(RUSAGE_INFO_V6) → ri_energy_nj",
 		body: []string{
 			"The kernel estimates the energy, in nanojoules, consumed on behalf of each process from per-core energy models and performance counters. Energy ÷ time = power: ΔnJ ÷ Δs × 10⁻⁹ gives watts. Sort by POWER (w) to see what's draining your battery. It's often not the process with the highest CPU%, because work on efficiency cores costs far fewer joules per instruction.",
+			"These are estimates billed to processes, so they add up to less than the machine draws: displays, SSD, radios, memory refresh and voltage-regulator losses belong to no process. The Energy tab shows both.",
+		},
+	},
+	{
+		title:       "Measured power: SMC, IOReport and RAPL",
+		source:      "AppleSMC key PSTR · IOReport \"Energy Model\" channels",
+		linuxSource: "/sys/class/powercap/intel-rapl:*/energy_uj",
+		body: []string{
+			"The System Management Controller measures current and voltage where power enters the logic board; its PSTR key is the whole machine's draw in watts. Inside the chip, the power manager keeps energy counters per domain (CPU, GPU, Neural Engine, DRAM) that IOReport, the private framework behind powermetrics, publishes. Which domains exist depends on the chip and macOS version, so pulse shows whatever is there.",
+			"Power is energy ÷ time. A counter-based domain gives the true average over the interval, however spiky the load; a gauge like PSTR is one instantaneous reading. The domains are parts of the SMC total, which also includes everything outside the chip.",
+		},
+		linuxBody: []string{
+			"Intel (since Sandy Bridge) and AMD (since Zen) CPUs keep Running Average Power Limit energy counters: package (cores, caches, memory controller, integrated GPU), its parts (core, uncore) and sometimes DRAM or the whole platform (psys). The counters are 32-bit-ish and wrap every few minutes under load, so pulse watches for the wrap and keeps a 64-bit total.",
+			"Since 2020 most distributions let only root read them: the PLATYPUS attack (CVE-2020-8694) showed that fine-grained energy readings leak information about what other code is computing, even cryptographic keys. Run `sudo pulse` to see package power.",
+		},
+	},
+	{
+		title:       "GPU utilisation",
+		source:      "IOKit IOAccelerator → PerformanceStatistics → Device Utilization %",
+		linuxSource: "/sys/class/drm/cardN/device/gpu_busy_percent (amdgpu)",
+		body: []string{
+			"A GPU is busy when any of its engines has work queued; the driver samples that over a short window and publishes a percentage. It says nothing about how much of the GPU's parallel width is used: one small shader keeping the GPU awake reads the same as a game saturating every core. On Apple Silicon the GPU shares the unified memory with the CPU, and \"in use\" is the memory the GPU driver has mapped.",
+		},
+		linuxBody: []string{
+			"A GPU is busy when any of its engines has work queued; the driver samples that and publishes a percentage. The amdgpu driver exposes it as a plain file. Intel's i915 needs perf events and NVIDIA's driver needs its NVML library, so pulse shows GPU load for AMD GPUs only.",
+		},
+	},
+	{
+		title:  "Containers and cgroups",
+		os:     "linux",
+		source: "/proc/self/cgroup · /sys/fs/cgroup/…/{memory.max, memory.current, cpu.max, cpu.stat}",
+		body: []string{
+			"A container is ordinary processes in a control group. The kernel enforces the group's limits, but /proc/meminfo and /proc/stat still describe the whole host, so tools that only read those show a container capped at 2 GiB on a 64 GiB host as nearly empty, right up to the OOM kill. pulse reads its own cgroup's limits, walking up the hierarchy because a limit on any ancestor applies, and shows usage against the tightest one.",
+			"Memory usage is the working set: the memory charged to the cgroup minus inactive file cache the kernel can drop first, the figure docker stats and kubectl top use. A CPU limit is a quota: 1.5 CPUs means 150 ms of CPU time per 100 ms period. A cgroup that uses its quota early in a period is throttled, paused until the next one, which shows up as latency spikes rather than as high CPU%. pulse shows the share of periods that were throttled.",
 		},
 	},
 	{

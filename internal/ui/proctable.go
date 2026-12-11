@@ -180,8 +180,13 @@ func buildTree(list []*metrics.Process, k sortKey, desc bool) []tableRow {
 	sortProcs(roots, k, desc)
 
 	rows := make([]tableRow, 0, len(list))
+	visited := make(map[*metrics.Process]bool, len(list))
 	var walk func(p *metrics.Process, indent string, last, root bool)
 	walk = func(p *metrics.Process, indent string, last, root bool) {
+		if visited[p] {
+			return
+		}
+		visited[p] = true
 		prefix := ""
 		next := indent
 		if !root {
@@ -202,6 +207,22 @@ func buildTree(list []*metrics.Process, k sortKey, desc bool) []tableRow {
 	}
 	for _, r := range roots {
 		walk(r, "", true, true)
+	}
+	// Processes whose parent links form a loop have no root above them.
+	// The kernel never builds one, but a snapshot taken while PIDs are
+	// being recycled can; show those processes at the top level rather
+	// than drop them.
+	if len(rows) < len(list) {
+		var orphans []*metrics.Process
+		for _, p := range list {
+			if !visited[p] {
+				orphans = append(orphans, p)
+			}
+		}
+		sortProcs(orphans, k, desc)
+		for _, p := range orphans {
+			walk(p, "", true, true)
+		}
 	}
 	return rows
 }
@@ -463,7 +484,7 @@ func renderRow(r tableRow, cols []column, selected bool, rowW int, compact bool,
 				b.WriteString(fit(txt, c.w))
 			}
 		}
-		return lipgloss.NewStyle().Background(cSelectBg).Foreground(cText).Bold(true).
+		return selectedStyle().
 			Render(fit(b.String(), rowW))
 	}
 
@@ -535,7 +556,7 @@ func cellText(r tableRow, c column) (string, lipgloss.Color) {
 	case colOwner:
 		return format.Truncate(p.User, c.w), cMuted
 	case colState:
-		return string(p.State), stateColor(p.State)
+		return string(rune(p.State)), stateColor(byte(p.State))
 	case colCPU:
 		if p.Restricted {
 			return dash, cFaint

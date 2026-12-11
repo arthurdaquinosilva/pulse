@@ -182,6 +182,9 @@ func bar(frac float64, w int, c lipgloss.Color) string {
 		s += barHalf
 		used++
 	}
+	if mono { // one segment: no glyph needed, just filled vs. track
+		return fg(c).Render(s) + sFaint.Render(strings.Repeat("·", w-used))
+	}
 	return fg(c).Render(s) + sFaint.Render(strings.Repeat(barFull, w-used))
 }
 
@@ -229,12 +232,14 @@ func stackedBar(segs []segment, w int) string {
 	}
 	var b strings.Builder
 	for i, s := range segs {
-		if cells[i] > 0 {
-			b.WriteString(fg(s.color).Render(strings.Repeat(barFull, cells[i])))
-		}
+		b.WriteString(fill(s.color, cells[i]))
 	}
 	if total < w {
-		b.WriteString(sFaint.Render(strings.Repeat(barFull, w-total)))
+		track := barFull
+		if mono {
+			track = "·"
+		}
+		b.WriteString(sFaint.Render(strings.Repeat(track, w-total)))
 	}
 	return b.String()
 }
@@ -285,15 +290,6 @@ func solid(c lipgloss.Color) func(int, int) lipgloss.Color {
 
 func heat(row, h int) lipgloss.Color {
 	return severity(float64(row+1) / float64(h) * 0.999)
-}
-
-// sparkline is a one-row graph.
-func sparkline(values []float64, w int, c lipgloss.Color) string {
-	l := graph(values, w, 1, solid(c))
-	if len(l) == 0 {
-		return ""
-	}
-	return l[0]
 }
 
 // normalize scales values by the max in the window (at least floor), so

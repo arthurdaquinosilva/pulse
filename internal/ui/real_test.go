@@ -47,4 +47,5 @@ func TestRealFrames(t *testing.T) {
 	checkFrame(t, "real-processes", press(m, "2").View(), w, h)
 	checkFrame(t, "real-system", press(m, "3").View(), w, h)
 	checkFrame(t, "real-detail", press(m, "enter").View(), w, h)
+	checkFrame(t, "real-energy", press(m, "6").View(), w, h)
 }

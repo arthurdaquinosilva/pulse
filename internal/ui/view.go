@@ -13,9 +13,10 @@ import (
 const (
 	minWidth  = 70
 	minHeight = 20
-	// Chrome: two header rows (logo with status, then tabs), the rule that
-	// underlines the active tab, a blank row, then the body, then the footer.
-	chromeTop = 4
+	// Chrome: a blank row of breathing room, two header rows (logo with
+	// status, then tabs), the rule that underlines the active tab, a blank
+	// row, then the body, then the footer.
+	chromeTop = 5
 	chromeH   = chromeTop + 1
 )
 
@@ -72,7 +73,7 @@ func (m Model) View() string {
 	for i, l := range lines {
 		lines[i] = " " + fit(l, bw) + " "
 	}
-	return m.viewHeader() + "\n" + m.viewRule() + "\n\n" + strings.Join(lines, "\n") + "\n" + m.viewFooter()
+	return "\n" + m.viewHeader() + "\n" + m.viewRule() + "\n\n" + strings.Join(lines, "\n") + "\n" + m.viewFooter()
 }
 
 // -------------------------------------------------------------- header ---
@@ -84,10 +85,8 @@ var logoRows = [2][]string{
 	{"█▀▀", "█▄█", "█▄▄", "▄▄█", "██▄"},
 }
 
-var logoShades = []lipgloss.Color{"#7aa2f7", "#8a9ef7", "#9a9af7", "#ab97f7", "#bb9af7"}
-
 // logoW is the logo's width in cells: five letters with one-cell gaps.
-var logoW = width(logoLine(0))
+var logoW = width(strings.Join(logoRows[0], " "))
 
 func logoLine(row int) string {
 	var b strings.Builder
@@ -169,8 +168,20 @@ func (m Model) viewHeader() string {
 
 	dot := sFaint.Render("  ·  ")
 	state := fg(cGreen).Render("●") + sMuted.Render(" live "+shortDur(m.interval))
+	if m.replay {
+		state = fg(cPurple).Render("▶") + sMuted.Render(fmt.Sprintf(" replay ×%g", m.speed))
+		if m.snap != nil {
+			state += sMuted.Render("  ") + sSubtle.Render(m.snap.Time.Format("Jan 02 15:04:05"))
+		}
+	}
 	if m.paused {
 		state = fg(cYellow).Render("❚❚") + fg(cYellow).Render(" paused")
+		if m.ended {
+			state = fg(cYellow).Render("■") + fg(cYellow).Render(" ended")
+		}
+		if m.replay && m.snap != nil {
+			state += sMuted.Render("  ") + sSubtle.Render(m.snap.Time.Format("Jan 02 15:04:05"))
+		}
 	}
 	// Drop the least important items first when the terminal is narrow.
 	items := []string{sSubtle.Render(strings.TrimSuffix(m.info.Hostname, ".local"))}
@@ -232,7 +243,7 @@ func (m Model) viewFooter() string {
 	switch {
 	case m.confirm != nil:
 		msg := fmt.Sprintf(" Send %s to %s (PID %d)? ", sigName(m.confirm.sig), m.confirm.name, m.confirm.pid)
-		return fit(" "+lipgloss.NewStyle().Background(cRed).Foreground(cDarkFg).Bold(true).Render(msg)+"   "+
+		return fit(" "+alertStyle().Render(msg)+"   "+
 			hint("y", "confirm")+"   "+hint("any key", "cancel"), m.w)
 	case m.filtering:
 		return fit("  "+m.filterIn.View(), m.w-30) + fitLeft(hint("enter", "apply")+"   "+hint("esc", "clear")+"  ", 30)
@@ -244,6 +255,9 @@ func (m Model) viewFooter() string {
 		hints = []string{hint("↑↓", "scroll"), hint("tab", "next view"), hint("?", "help"), hint("q", "quit")}
 	case m.tab == tabSystem || m.tab == tabNetwork:
 		hints = []string{hint("tab", "next view"), hint("space", "pause"), hint("?", "help"), hint("q", "quit")}
+	case m.replay:
+		hints = []string{hint("space", "pause"), hint("+/-", "speed"), hint("↑↓", "select"), hint("enter", "details"),
+			hint("/", "filter"), hint("?", "all keys"), hint("q", "quit")}
 	default:
 		hints = []string{hint("↑↓", "select"), hint("enter", "details"), hint("/", "filter"),
 			hint("t", "tree"), hint("x", "kill"), hint("?", "all keys"), hint("q", "quit")}
@@ -456,13 +470,6 @@ func (m Model) renderTable(title, info string, ids []colID, w, h int, toolbar st
 	return panel(title, info, body, w, h, false)
 }
 
-func arrow(desc bool) string {
-	if desc {
-		return " ▼"
-	}
-	return " ▲"
-}
-
 // supportedColumns drops columns whose data this OS cannot provide, rather
 // than showing a column of zeros.
 func (m Model) supportedColumns(ids []colID) []colID {
@@ -475,11 +482,4 @@ func (m Model) supportedColumns(ids []colID) []colID {
 		out = append(out, id)
 	}
 	return out
-}
-
-func (m Model) sortHint() string {
-	if m.info.Caps.ProcEnergy {
-		return "c m w i"
-	}
-	return "c m d T"
 }

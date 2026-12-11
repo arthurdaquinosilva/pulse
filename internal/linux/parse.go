@@ -18,6 +18,11 @@ const userHZ = 100
 
 const nsPerTick = 1e9 / userHZ
 
+// maxCPUs bounds every CPU index pulse accepts from the kernel. Linux's own
+// limit (NR_CPUS) is at most 8192; anything larger is a corrupt or hostile
+// file, and trusting it would make pulse allocate without bound.
+const maxCPUs = 8192
+
 func atou(s string) uint64 {
 	v, _ := strconv.ParseUint(s, 10, 64)
 	return v
@@ -51,7 +56,10 @@ func parseStat(r io.Reader) (ticks []metrics.CPUTicks, btime int64) {
 			continue
 		}
 		f := strings.Fields(line)
-		n := atoi(f[0][3:])
+		n, err := strconv.Atoi(f[0][3:])
+		if err != nil || n < 0 || n >= maxCPUs {
+			continue
+		}
 		v := make([]uint64, 8)
 		for i := 1; i < len(f) && i <= 8; i++ {
 			v[i-1] = atou(f[i])
@@ -391,7 +399,10 @@ func parseCPUList(s string) []int {
 				continue
 			}
 		}
-		for i := a; i <= b; i++ {
+		if a < 0 || b >= maxCPUs {
+			continue
+		}
+		for i := a; i <= b && len(out) < maxCPUs; i++ {
 			out = append(out, i)
 		}
 	}

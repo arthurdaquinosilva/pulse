@@ -379,3 +379,203 @@ int pl_disk_read(pl_disk *out) {
     IOObjectRelease(it);
     return 0;
 }
+
+// --------------------------------------------------------------- Power ---
+//
+// IOReport is the private framework behind powermetrics(1) and Activity
+// Monitor's energy figures. It has no public header, so the few functions
+// used are declared here. A "subscription" selects a set of channels; each
+// sample is a dictionary of counters, and IOReportCreateSamplesDelta
+// subtracts two samples. Which channels exist depends on the chip and the
+// OS: M1–M4 publish CPU, GPU, ANE and DRAM energy without root, while
+// newer chips may publish only some of them.
+
+typedef struct IOReportSubscription *IOReportSubscriptionRef;
+extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef group, CFStringRef subgroup,
+                                                   uint64_t a, uint64_t b, uint64_t c);
+extern IOReportSubscriptionRef IOReportCreateSubscription(void *a, CFMutableDictionaryRef desired,
+                                                          CFMutableDictionaryRef *subscribed,
+                                                          uint64_t channel_id, CFTypeRef b);
+extern CFDictionaryRef IOReportCreateSamples(IOReportSubscriptionRef sub,
+                                             CFMutableDictionaryRef channels, CFTypeRef a);
+extern CFDictionaryRef IOReportCreateSamplesDelta(CFDictionaryRef prev, CFDictionaryRef cur, CFTypeRef a);
+extern int64_t IOReportSimpleGetIntegerValue(CFDictionaryRef item, int32_t idx);
+extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef item);
+extern CFStringRef IOReportChannelGetUnitLabel(CFDictionaryRef item);
+
+static int g_ior_state = 0; // 0 untried, 1 ready, -1 unavailable
+static IOReportSubscriptionRef g_ior_sub = NULL;
+static CFMutableDictionaryRef g_ior_channels = NULL;
+static CFDictionaryRef g_ior_prev = NULL;
+static uint64_t g_energy[4]; // cpu, gpu, ane, dram, nJ
+static uint32_t g_energy_has = 0;
+
+static void ior_init(void) {
+    g_ior_state = -1;
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("Energy Model"), NULL, 0, 0, 0);
+    if (!ch) return;
+    CFMutableDictionaryRef desired = CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, ch);
+    CFRelease(ch);
+    if (!desired) return;
+    g_ior_sub = IOReportCreateSubscription(NULL, desired, &g_ior_channels, 0, NULL);
+    CFRelease(desired);
+    if (!g_ior_sub || !g_ior_channels) return;
+    g_ior_prev = IOReportCreateSamples(g_ior_sub, g_ior_channels, NULL);
+    if (g_ior_prev) g_ior_state = 1;
+}
+
+static int str_eq(CFStringRef s, const char *lit) {
+    char buf[64];
+    return s && CFStringGetCString(s, buf, sizeof(buf), kCFStringEncodingUTF8) && strcmp(buf, lit) == 0;
+}
+
+static int str_prefix(CFStringRef s, const char *lit) {
+    char buf[64];
+    return s && CFStringGetCString(s, buf, sizeof(buf), kCFStringEncodingUTF8) &&
+           strncmp(buf, lit, strlen(lit)) == 0;
+}
+
+// Energy channels report in mJ, µJ or nJ, even within one chip.
+static uint64_t to_nj(int64_t v, CFStringRef unit) {
+    if (v <= 0) return 0;
+    if (str_eq(unit, "mJ")) return (uint64_t)v * 1000000;
+    if (str_eq(unit, "uJ") || str_eq(unit, "\xc2\xb5J")) return (uint64_t)v * 1000;
+    return (uint64_t)v; // nJ
+}
+
+static void ior_sample(void) {
+    CFDictionaryRef cur = IOReportCreateSamples(g_ior_sub, g_ior_channels, NULL);
+    if (!cur) return;
+    CFDictionaryRef delta = IOReportCreateSamplesDelta(g_ior_prev, cur, NULL);
+    CFRelease(g_ior_prev);
+    g_ior_prev = cur;
+    if (!delta) return;
+    CFArrayRef items = CFDictionaryGetValue(delta, CFSTR("IOReportChannels"));
+    if (items && CFGetTypeID(items) == CFArrayGetTypeID()) {
+        for (CFIndex i = 0; i < CFArrayGetCount(items); i++) {
+            CFDictionaryRef item = CFArrayGetValueAtIndex(items, i);
+            CFStringRef name = IOReportChannelGetChannelName(item);
+            int d = -1;
+            // Aggregate channels only: per-cluster ones (ECPU, PCPU...)
+            // are already included in "CPU Energy".
+            if (str_eq(name, "CPU Energy")) d = 0;
+            else if (str_eq(name, "GPU Energy")) d = 1;
+            else if (str_prefix(name, "ANE")) d = 2;
+            else if (str_prefix(name, "DRAM")) d = 3;
+            if (d < 0) continue;
+            g_energy[d] += to_nj(IOReportSimpleGetIntegerValue(item, 0), IOReportChannelGetUnitLabel(item));
+            g_energy_has |= 1u << d;
+        }
+    }
+    CFRelease(delta);
+}
+
+// The System Management Controller measures power at the board's supply.
+// Its user client takes a fixed 80-byte struct; selector 2 is "call", and
+// within it command 9 reads a key's type and 5 reads its value.
+
+typedef struct {
+    uint32_t key;
+    uint8_t  vers[6];
+    uint8_t  plimit[16];
+    struct { uint32_t size, type; uint8_t attr; } info;
+    uint8_t  result, status, cmd;
+    uint32_t data32;
+    uint8_t  bytes[32];
+} pl_smc_msg;
+
+_Static_assert(sizeof(pl_smc_msg) == 80, "SMC message must be 80 bytes");
+
+static io_connect_t g_smc = MACH_PORT_NULL;
+static int g_smc_state = 0;
+
+static uint32_t fourcc(const char *s) {
+    return ((uint32_t)s[0] << 24) | ((uint32_t)s[1] << 16) | ((uint32_t)s[2] << 8) | (uint32_t)s[3];
+}
+
+static int smc_call(pl_smc_msg *in, pl_smc_msg *out) {
+    size_t n = sizeof(*out);
+    memset(out, 0, sizeof(*out));
+    return IOConnectCallStructMethod(g_smc, 2, in, sizeof(*in), out, &n) == KERN_SUCCESS && out->result == 0;
+}
+
+static int smc_float(const char *key, double *v) {
+    pl_smc_msg in, out;
+    memset(&in, 0, sizeof(in));
+    in.key = fourcc(key);
+    in.cmd = 9;
+    if (!smc_call(&in, &out) || out.info.type != fourcc("flt ") || out.info.size != 4) return 0;
+    in.info.size = out.info.size;
+    in.cmd = 5;
+    if (!smc_call(&in, &out)) return 0;
+    float f;
+    memcpy(&f, out.bytes, sizeof(f));
+    if (!(f >= 0 && f < 10000)) return 0; // also rejects NaN
+    *v = f;
+    return 1;
+}
+
+static void smc_init(void) {
+    g_smc_state = -1;
+    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+    if (svc == MACH_PORT_NULL) return;
+    kern_return_t kr = IOServiceOpen(svc, mach_task_self(), 0, &g_smc);
+    IOObjectRelease(svc);
+    if (kr == KERN_SUCCESS) g_smc_state = 1;
+}
+
+int pl_power_read(pl_power *out) {
+    memset(out, 0, sizeof(*out));
+    if (g_ior_state == 0) ior_init();
+    if (g_ior_state == 1) ior_sample();
+    out->cpu_nj  = g_energy[0];
+    out->gpu_nj  = g_energy[1];
+    out->ane_nj  = g_energy[2];
+    out->dram_nj = g_energy[3];
+    out->has = g_energy_has;
+
+    if (g_smc_state == 0) smc_init();
+    if (g_smc_state == 1 && smc_float("PSTR", &out->system_w)) out->has |= PL_PW_SYSTEM;
+    return out->has ? 0 : -1;
+}
+
+// ----------------------------------------------------------------- GPU ---
+
+static int dict_int(CFDictionaryRef d, CFStringRef key, int64_t *v) {
+    CFNumberRef n = (CFNumberRef)CFDictionaryGetValue(d, key);
+    return n && CFGetTypeID(n) == CFNumberGetTypeID() && CFNumberGetValue(n, kCFNumberSInt64Type, v);
+}
+
+int pl_gpu_read(pl_gpu *out) {
+    memset(out, 0, sizeof(*out));
+    io_iterator_t it = MACH_PORT_NULL;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &it) != KERN_SUCCESS)
+        return -1;
+    int found = -1;
+    io_object_t gpu;
+    while ((gpu = IOIteratorNext(it)) != MACH_PORT_NULL) {
+        if (found == 0) {
+            IOObjectRelease(gpu);
+            continue;
+        }
+        CFDictionaryRef st = (CFDictionaryRef)IORegistryEntryCreateCFProperty(
+            gpu, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0);
+        if (st && CFGetTypeID(st) == CFDictionaryGetTypeID()) {
+            int64_t util = 0, mem = 0;
+            if (dict_int(st, CFSTR("Device Utilization %"), &util)) {
+                out->util = (int32_t)(util < 0 ? 0 : util > 100 ? 100 : util);
+                if (dict_int(st, CFSTR("In use system memory"), &mem) && mem > 0) out->mem_used = (uint64_t)mem;
+                CFStringRef model = (CFStringRef)IORegistryEntryCreateCFProperty(
+                    gpu, CFSTR("model"), kCFAllocatorDefault, 0);
+                if (model && CFGetTypeID(model) == CFStringGetTypeID())
+                    CFStringGetCString(model, out->name, sizeof(out->name), kCFStringEncodingUTF8);
+                if (model) CFRelease(model);
+                found = 0;
+            }
+        }
+        if (st) CFRelease(st);
+        IOObjectRelease(gpu);
+    }
+    IOObjectRelease(it);
+    return found;
+}

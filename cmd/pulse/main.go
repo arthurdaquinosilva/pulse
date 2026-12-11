@@ -2,82 +2,110 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"runtime"
+	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/arthurdaquinosilva/pulse/internal/metrics"
-	"github.com/arthurdaquinosilva/pulse/internal/platform"
 	_ "github.com/arthurdaquinosilva/pulse/internal/termsetup" // must init before bubbletea
-	"github.com/arthurdaquinosilva/pulse/internal/ui"
 )
 
 // version is set at build time via -ldflags "-X main.version=...".
 var version = "dev"
 
+// usageError marks a mistake on the command line: exit status 2, like flag.
+type usageError struct{ error }
+
 func main() {
-	if err := run(); err != nil {
+	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+	case errors.As(err, new(usageError)):
+		fmt.Fprintln(os.Stderr, "pulse:", err)
+		os.Exit(2)
+	default:
 		fmt.Fprintln(os.Stderr, "pulse:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	interval := flag.Duration("i", time.Second, "refresh `interval` (e.g. 500ms, 2s; minimum 250ms)")
-	jsonOut := flag.Bool("json", false, "print one snapshot as JSON and exit")
-	noMouse := flag.Bool("no-mouse", false, "disable mouse support")
-	showVersion := flag.Bool("version", false, "print version and exit")
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "pulse %s — a modern system monitor\n\nUsage:\n  pulse [flags]\n\nFlags:\n", version)
-		flag.PrintDefaults()
-		fmt.Fprintln(os.Stderr, "\nRun with sudo to see CPU and memory details of processes owned by other users.")
-	}
-	flag.Parse()
+var commands = []struct {
+	name, args, summary string
+	run                 func(args []string, stdout, stderr io.Writer) error
+}{
+	{"record", "[flags] FILE", "record snapshots to a file, without the UI", runRecord},
+	{"replay", "[flags] FILE", "play a recording back in the UI", runReplay},
+	{"serve", "[flags]", "serve metrics for Prometheus over HTTP", runServe},
+	{"doctor", "", "check which metrics work on this machine, and why not", runDoctor},
+	{"config", "[--init]", "show where settings live, or create a config file", runConfig},
+	{"completion", "bash|zsh|fish", "print a shell completion script", runCompletion},
+	{"version", "", "print the version", func([]string, io.Writer, io.Writer) error { return printVersion(os.Stdout) }},
+}
 
-	if *showVersion {
-		fmt.Println("pulse", version)
-		return nil
+func run(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		if args[0] == "help" {
+			usage(stderr, nil)
+			return nil
+		}
+		for _, c := range commands {
+			if c.name == args[0] {
+				return c.run(args[1:], stdout, stderr)
+			}
+		}
+		return usageError{fmt.Errorf("unknown command %q (see pulse --help)", args[0])}
 	}
-	if *interval < 250*time.Millisecond {
-		*interval = 250 * time.Millisecond
-	}
+	return runUI(args, stdout, stderr)
+}
 
-	src, err := platform.NewSource()
-	if err != nil {
-		return err
-	}
-	sampler, err := metrics.NewSampler(src)
-	if err != nil {
-		return err
-	}
-
-	if *jsonOut {
-		return printJSON(sampler, *interval)
-	}
-
-	opts := []tea.ProgramOption{tea.WithAltScreen()}
-	if !*noMouse {
-		opts = append(opts, tea.WithMouseCellMotion())
-	}
-	model := ui.New(sampler, ui.Options{Interval: *interval, Version: version})
-	_, err = tea.NewProgram(model, opts...).Run()
+func printVersion(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "pulse %s (%s, %s/%s)\n", version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 	return err
 }
 
-func printJSON(s *metrics.Sampler, interval time.Duration) error {
-	time.Sleep(interval)
-	snap, err := s.Sample()
-	if err != nil {
-		return err
+// newFlags makes a flag set that reports errors instead of exiting, so
+// every command shares one error path.
+func newFlags(name string, stderr io.Writer, usageLine string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "Usage:\n  %s\n\nFlags:\n", usageLine)
+		fs.PrintDefaults()
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(struct {
-		System   metrics.SystemInfo `json:"system"`
-		Snapshot *metrics.Snapshot  `json:"snapshot"`
-	}{s.Info(), snap})
+	return fs
+}
+
+// parse wraps flag parsing errors as usage errors.
+func parse(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return err
+		}
+		return usageError{err}
+	}
+	return nil
+}
+
+func usage(w io.Writer, fs *flag.FlagSet) {
+	fmt.Fprintf(w, "pulse %s — a modern system monitor that explains what it shows\n\n", version)
+	fmt.Fprintf(w, "Usage:\n  pulse %-26s interactive monitor\n", "[flags]")
+	for _, c := range commands {
+		fmt.Fprintf(w, "  pulse %-26s %s\n", strings.TrimSpace(c.name+" "+c.args), c.summary)
+	}
+	if fs != nil {
+		fmt.Fprintf(w, "\nFlags:\n")
+		fs.PrintDefaults()
+	}
+	fmt.Fprintf(w, "\nSettings: %s (see pulse config). Run with sudo to see other users'\n"+
+		"processes in full on macOS, and CPU package power (RAPL) on most Linux systems.\n", configPathHint())
+}
+
+// clampInterval keeps the refresh interval within what pulse supports: below
+// 250 ms the kernel's tick counters are too coarse to give stable rates.
+func clampInterval(d time.Duration) time.Duration {
+	return min(max(d, 250*time.Millisecond), time.Hour)
 }

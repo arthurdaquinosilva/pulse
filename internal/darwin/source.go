@@ -7,7 +7,7 @@ package darwin
 
 /*
 #cgo CFLAGS: -O2 -Wall
-#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
+#cgo LDFLAGS: -framework IOKit -framework CoreFoundation -lIOReport
 #include "probe.h"
 */
 import "C"
@@ -244,6 +244,47 @@ func (s *Source) Filesystems() ([]metrics.FSUsage, error) {
 		})
 	}
 	return out, nil
+}
+
+// Power implements metrics.PowerReader. The SMC's whole-system reading,
+// when present, is the total; the IOReport domains are parts of it.
+func (s *Source) Power() (metrics.PowerRaw, bool) {
+	var p C.pl_power
+	if C.pl_power_read(&p) != 0 {
+		return metrics.PowerRaw{}, false
+	}
+	has := uint32(p.has)
+	system := has&C.PL_PW_SYSTEM != 0
+	var out metrics.PowerRaw
+	if system {
+		out.Domains = append(out.Domains, metrics.PowerDomainRaw{Name: "System", Watts: float64(p.system_w), Gauge: true})
+	}
+	for _, d := range []struct {
+		bit  uint32
+		name string
+		nj   C.uint64_t
+	}{
+		{C.PL_PW_CPU, "CPU", p.cpu_nj}, {C.PL_PW_GPU, "GPU", p.gpu_nj},
+		{C.PL_PW_ANE, "ANE", p.ane_nj}, {C.PL_PW_DRAM, "DRAM", p.dram_nj},
+	} {
+		if has&d.bit != 0 {
+			out.Domains = append(out.Domains, metrics.PowerDomainRaw{Name: d.name, NJ: uint64(d.nj), Part: system})
+		}
+	}
+	return out, true
+}
+
+// GPU implements metrics.GPUReader.
+func (s *Source) GPU() (metrics.GPURaw, bool) {
+	var g C.pl_gpu
+	if C.pl_gpu_read(&g) != 0 {
+		return metrics.GPURaw{}, false
+	}
+	return metrics.GPURaw{
+		Name:    C.GoString(&g.name[0]),
+		Util:    float64(g.util) / 100,
+		MemUsed: uint64(g.mem_used),
+	}, true
 }
 
 // SystemInfo implements metrics.Source.

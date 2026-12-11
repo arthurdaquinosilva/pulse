@@ -113,6 +113,14 @@ func (m Model) machineLines(inner int) []string {
 		row("Memory", sText.Render(format.Bytes(i.MemTotal))+sMuted.Render(memNote)),
 		row("Page size", sText.Render(format.Bytes(i.PageSize))+sMuted.Render(pageNote)),
 	)
+	if m.snap != nil && m.snap.GPU != nil {
+		g := m.snap.GPU
+		txt := sText.Render(g.Name) + sMuted.Render(" · ") + sSubtle.Render(format.Percent(g.Util*100)) + sMuted.Render(" busy")
+		if g.MemUsed > 0 {
+			txt += sMuted.Render(" · " + format.Bytes(g.MemUsed) + " in use")
+		}
+		lines = append(lines, row("GPU", txt))
+	}
 	if i.CacheLine > 0 {
 		lines = append(lines, row("Cache line", sText.Render(fmt.Sprintf("%d B", i.CacheLine))+sMuted.Render(" unit of transfer, cache ↔ RAM")))
 	}
@@ -123,6 +131,20 @@ func (m Model) machineLines(inner int) []string {
 		row("Booted", sText.Render(i.BootTime.Format("Mon 02 Jan 15:04"))+sMuted.Render(" · up "+uptime)),
 		row("Privileges", priv),
 	)
+	if l := m.limits(); l != nil {
+		lines = append(lines, "", row("Confined", sText.Render(l.Source)+sMuted.Render(" "+l.Path)))
+		var caps []string
+		if l.CPULimit > 0 {
+			caps = append(caps, sText.Render(coresText(l.CPULimit)+" CPUs"))
+		}
+		if l.AllowedCPUs > 0 {
+			caps = append(caps, sText.Render(fmt.Sprintf("%d of %d cores", l.AllowedCPUs, i.LogicalCPUs)))
+		}
+		if l.MemLimit > 0 {
+			caps = append(caps, sText.Render(format.Bytes(l.MemLimit)))
+		}
+		lines = append(lines, row("Limits", strings.Join(caps, sMuted.Render(" · "))))
+	}
 	for k := range lines {
 		lines[k] = fit(lines[k], inner)
 	}
@@ -144,7 +166,7 @@ func isaNote(arch string) string {
 // coreChip renders one core as a coloured tile whose background reflects
 // its current load.
 func coreChip(cpu int, busy float64) string {
-	tile := lipgloss.NewStyle().Background(cTile)
+	tile := tileStyle()
 	pc := severity(busy)
 	if busy < 0.05 {
 		pc = cMuted

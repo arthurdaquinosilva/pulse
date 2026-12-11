@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,8 +12,6 @@ import (
 	"github.com/arthurdaquinosilva/pulse/internal/format"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 )
-
-var clusterColors = []lipgloss.Color{cPurple, cBlue, cTeal, cYellow, cPink}
 
 func clusterColor(i int) lipgloss.Color { return clusterColors[i%len(clusterColors)] }
 
@@ -49,9 +48,6 @@ func (m Model) windowLabel(n int) string {
 	return "last " + format.Uptime(d)
 }
 
-// dot is a small coloured legend marker.
-func dot(c lipgloss.Color) string { return fg(c).Render("●") }
-
 // ----------------------------------------------------------------- CPU ---
 
 func (m Model) cpuPanel(l ovLayout, w, h int) string {
@@ -68,6 +64,12 @@ func (m Model) cpuPanel(l ovLayout, w, h int) string {
 	ld := m.snap.Load
 	n := m.info.LogicalCPUs
 	load := sMuted.Render("load  ") + loadText(ld[0], n) + "  " + loadText(ld[1], n) + "  " + loadText(ld[2], n)
+	if g := m.snap.GPU; g != nil {
+		gpu := sMuted.Render("gpu ") + fg(severity(g.Util)).Render(format.Percent(g.Util*100)) + sFaint.Render("  ·  ")
+		if width(head)+width(gpu)+width(load)+2 <= inner {
+			load = gpu + load
+		}
+	}
 	body := []string{spread(head, load, inner), ""}
 	body = append(body, graph(m.cpuHist.last(inner), inner, l.graphH, heat)...)
 	body = append(body, "")
@@ -109,14 +111,17 @@ func (m Model) cpuPanel(l ovLayout, w, h int) string {
 		}
 	}
 
-	info := sMuted.Render(fmt.Sprintf("%d cores", m.info.LogicalCPUs)) + sFaint.Render("  ·  ") +
-		sMuted.Render(m.windowLabel(inner))
+	info := sMuted.Render(fmt.Sprintf("%d cores", m.info.LogicalCPUs))
+	if l := m.limits(); l != nil {
+		info = cpuLimitText(l, m.info.LogicalCPUs)
+	}
+	info += sFaint.Render("  ·  ") + sMuted.Render(m.windowLabel(inner))
 	return panel("CPU", info, body, w, h, false)
 }
 
 // coreCell draws one core as a small column whose height is its load.
 func coreCell(busy float64) string {
-	slot := lipgloss.NewStyle().Background(cTile)
+	slot := tileStyle()
 	level := int(math.Round(clampF(busy, 0, 1) * 8))
 	if level < 1 {
 		return slot.Render(strings.Repeat(" ", coreCellW))
@@ -141,6 +146,9 @@ func (m Model) memPanel(w, h int) string {
 	avail := ""
 	if s.PressureAvailable >= 0 {
 		avail = sSubtle.Render(fmt.Sprintf("%d%%", s.PressureAvailable)) + sMuted.Render(" available")
+	}
+	if l := m.limits(); l != nil && l.MemLimit > 0 {
+		avail = memLimitText(l)
 	}
 	head := sBig.Render(format.Bytes(s.Used)) + sMuted.Render("  of "+format.Bytes(s.Total))
 
@@ -193,6 +201,52 @@ func (m Model) memPanel(w, h int) string {
 		body = append(body, graph(m.memHist.last(inner), inner, g, solid(colMemApp))...)
 	}
 	return panel("Memory", "", body, w, h, false)
+}
+
+// limits returns the cgroup caps pulse runs under, or nil on an unconfined
+// system.
+func (m Model) limits() *metrics.LimitsSnapshot {
+	if m.snap == nil {
+		return nil
+	}
+	return m.snap.Limits
+}
+
+// cpuLimitText summarises a container's CPU caps: what it may use, what it
+// uses, and how often the kernel paused it for exceeding its quota.
+func cpuLimitText(l *metrics.LimitsSnapshot, ncpu int) string {
+	var parts []string
+	if l.CPULimit > 0 {
+		f := l.CPUUsed / l.CPULimit
+		parts = append(parts, sMuted.Render("using ")+fg(severity(f)).Render(coresText(l.CPUUsed))+
+			sMuted.Render(" of "+coresText(l.CPULimit)+" CPUs"))
+	}
+	if l.AllowedCPUs > 0 && l.AllowedCPUs < ncpu {
+		parts = append(parts, sMuted.Render(fmt.Sprintf("%d of %d cores", l.AllowedCPUs, ncpu)))
+	}
+	if l.ThrottledPct >= 1 {
+		parts = append(parts, fg(cOrange).Render(fmt.Sprintf("throttled %.0f%%", l.ThrottledPct)))
+	}
+	if len(parts) == 0 {
+		return sMuted.Render(fmt.Sprintf("%d cores", ncpu))
+	}
+	return strings.Join(parts, sFaint.Render("  ·  "))
+}
+
+// coresText formats a number of CPUs' worth of time: "1.5", "0.25", "12".
+func coresText(v float64) string {
+	s := strconv.FormatFloat(v, 'f', 2, 64)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	if s == "" || s == "-0" {
+		return "0"
+	}
+	return s
+}
+
+// memLimitText shows a container's working set against its memory limit.
+func memLimitText(l *metrics.LimitsSnapshot) string {
+	f := l.MemFraction()
+	return fg(severity(f)).Render(format.Percent(f*100)) + sMuted.Render(" of "+format.Bytes(l.MemLimit)+" limit")
 }
 
 // Sustained page-outs mean the kernel is writing dirty pages to disk to

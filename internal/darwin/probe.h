@@ -13,6 +13,9 @@
 //   sysctl(NET_RT_IFLIST2) 64-bit network interface counters     (BSD)
 //   IOBlockStorageDriver   block-device I/O statistics           (IOKit)
 //   IODeviceTree:/cpus     CPU cluster topology                  (IOKit)
+//   IOReport "Energy Model" hardware energy counters               (IOReport)
+//   AppleSMC key PSTR      whole-system power                    (SMC)
+//   IOAccelerator          GPU utilisation and memory            (IOKit)
 
 #ifndef PULSE_PROBE_H
 #define PULSE_PROBE_H
@@ -157,5 +160,41 @@ typedef struct {
 
 // Sums statistics across all block storage drivers. Returns 0 on success.
 int pl_disk_read(pl_disk *out);
+
+// --------------------------------------------------------------- Power ---
+
+enum {
+    PL_PW_CPU    = 1 << 0,
+    PL_PW_GPU    = 1 << 1,
+    PL_PW_ANE    = 1 << 2,
+    PL_PW_DRAM   = 1 << 3,
+    PL_PW_SYSTEM = 1 << 4,
+};
+
+typedef struct {
+    // Cumulative energy since the first call, nanojoules. IOReport hands
+    // out per-interval deltas; probe.c sums them so Go sees counters.
+    uint64_t cpu_nj;
+    uint64_t gpu_nj;
+    uint64_t ane_nj;
+    uint64_t dram_nj;
+    double   system_w;  // whole machine, as measured by the SMC (a gauge)
+    uint32_t has;       // PL_PW_* bits for the fields that are valid
+} pl_power;
+
+// Returns 0 when at least one domain is available, -1 otherwise. The first
+// call subscribes to IOReport and opens the SMC; both stay open.
+int pl_power_read(pl_power *out);
+
+// ----------------------------------------------------------------- GPU ---
+
+typedef struct {
+    char     name[64];
+    int32_t  util;      // "Device Utilization %", 0–100
+    uint64_t mem_used;  // "In use system memory", bytes
+} pl_gpu;
+
+// Returns 0 on success, -1 when no GPU statistics are published.
+int pl_gpu_read(pl_gpu *out);
 
 #endif
