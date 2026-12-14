@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -26,7 +27,7 @@ func newTestModelFrom(t testing.TB, src metrics.Source, w, h int) Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := New(s, Options{Interval: 1e9, Version: "test"})
+	m := New(s, Options{Interval: 1e9, Version: "test", Rewind: 30 * time.Minute})
 	var tm tea.Model = m
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	for i := 0; i < 3; i++ {
@@ -80,24 +81,26 @@ func TestFramesFitTerminal(t *testing.T) {
 			w, h := sz[0], sz[1]
 			m := newTestModelFrom(t, mk(), w, h)
 			views := map[string]Model{
-				"overview":   m,
-				"processes":  press(m, "2"),
-				"system":     press(m, "3"),
-				"learn":      press(m, "4"),
-				"help":       press(m, "?"),
-				"detail":     press(m, "2", "down", "down", "enter"),
-				"tree":       press(m, "2", "t"),
-				"filter":     press(m, "2", "/", "p", "r", "o"),
-				"filternone": press(m, "2", "/", "z", "z", "z", "enter"),
-				"confirm":    press(m, "x"),
-				"memory":     press(m, "5"),
-				"energy":     press(m, "6"),
-				"disk":       press(m, "7"),
-				"network":    press(m, "8"),
-				"memdetail":  press(m, "5", "down", "enter"),
-				"disktree":   press(m, "7", "t"),
-				"explain":    press(m, "e"),
-				"explainmem": press(m, "5", "e"),
+				"overview":    m,
+				"processes":   press(m, "2"),
+				"system":      press(m, "3"),
+				"learn":       press(m, "4"),
+				"help":        press(m, "?"),
+				"detail":      press(m, "2", "down", "down", "enter"),
+				"tree":        press(m, "2", "t"),
+				"filter":      press(m, "2", "/", "p", "r", "o"),
+				"filternone":  press(m, "2", "/", "z", "z", "z", "enter"),
+				"confirm":     press(m, "x"),
+				"memory":      press(m, "5"),
+				"energy":      press(m, "6"),
+				"disk":        press(m, "7"),
+				"network":     press(m, "8"),
+				"memdetail":   press(m, "5", "down", "enter"),
+				"disktree":    press(m, "7", "t"),
+				"explain":     press(m, "e"),
+				"explainmem":  press(m, "5", "e"),
+				"rewound":     press(m, "["),
+				"rewoundproc": press(m, "2", "["),
 			}
 			for name, v := range views {
 				checkFrame(t, fmt.Sprintf("%s/%s@%dx%d", osName, name, w, h), v.View(), w, h)

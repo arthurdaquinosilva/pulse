@@ -121,6 +121,6 @@ func runReplay(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = runProgram(ui.New(r, ui.Options{Interval: time.Second, Version: version, Prefs: s.prefs, Replay: true, Speed: *speed}), s.mouse)
+	_, err = runProgram(ui.New(r, ui.Options{Interval: time.Second, Version: version, Prefs: s.prefs, Replay: true, Speed: *speed, Rewind: s.rewind}), s.mouse)
 	return err
 }

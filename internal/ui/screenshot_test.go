@@ -63,10 +63,9 @@ func TestScreenshots(t *testing.T) {
 	}
 }
 
-// demoModel runs the demo machine for n simulated seconds, at one sample a
-// second, and returns the model plus a second one that has had a process's
-// detail view open from the start (its history only grows while open).
-func demoModel(t testing.TB, w, h, n int) (Model, tea.Model) {
+// demoFeed is the demo machine sampled once a simulated second: next
+// advances the clock and takes a sample.
+func demoFeed(t testing.TB) (*metrics.Sampler, func() *metrics.Snapshot) {
 	t.Helper()
 	demo := metricstest.NewDemo()
 	now := demo.Start
@@ -74,23 +73,28 @@ func demoModel(t testing.TB, w, h, n int) (Model, tea.Model) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tm tea.Model = New(s, Options{Interval: time.Second, Version: "v0.1.0"})
-	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
-	var detail tea.Model
-	for i := 0; i < n; i++ {
+	return s, func() *metrics.Snapshot {
 		now = now.Add(time.Second)
 		snap, err := s.Sample()
 		if err != nil {
 			t.Fatal(err)
 		}
-		tm, _ = tm.Update(snapMsg{snap: snap})
-		if i == 0 {
-			detail = press(tm.(Model), "2", "enter")
-		} else {
-			detail, _ = detail.Update(snapMsg{snap: snap})
-		}
+		return snap
 	}
-	return tm.(Model), detail
+}
+
+// demoModel runs the demo machine for n simulated seconds and returns the
+// model plus the same model with a process's details open, its CPU graph
+// filled from the rewind history.
+func demoModel(t testing.TB, w, h, n int) (Model, tea.Model) {
+	t.Helper()
+	s, next := demoFeed(t)
+	var tm tea.Model = New(s, Options{Interval: time.Second, Version: "v0.1.0", Rewind: 30 * time.Minute})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	for i := 0; i < n; i++ {
+		tm, _ = tm.Update(snapMsg{snap: next()})
+	}
+	return tm.(Model), press(tm.(Model), "2", "enter")
 }
 
 // TestDemoFrames renders every tab from the demo machine with realistic

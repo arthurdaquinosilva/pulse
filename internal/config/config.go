@@ -39,6 +39,7 @@ type Config struct {
 	Tree     *bool
 	OnlyMine *bool
 	Remember *bool
+	Rewind   *time.Duration // 0 turns rewind off
 }
 
 // ShouldRemember reports whether the last session should be restored and
@@ -72,6 +73,10 @@ const Template = `# pulse configuration. Every setting is optional; command-line
 
 # Restore the last view, sort and refresh interval at startup.
 # remember = true
+
+# How much of the recent past to keep for rewinding with [ and ]; "0" turns
+# rewind off. At most 3600 samples are kept (1 hour at a 1s interval).
+# rewind = "30m"
 `
 
 // Dir returns the directory for pulse's config file. pulse follows the XDG
@@ -197,6 +202,15 @@ func (c *Config) set(key, raw string) error {
 		c.OnlyMine, err = boolean()
 	case "remember":
 		c.Remember, err = boolean()
+	case "rewind":
+		var s string
+		if s, err = str(); err == nil {
+			var d time.Duration
+			if d, err = time.ParseDuration(s); err == nil && d < 0 {
+				err = fmt.Errorf("rewind must not be negative")
+			}
+			c.Rewind = &d
+		}
 	default:
 		return fmt.Errorf("unknown setting %q", key)
 	}

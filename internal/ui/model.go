@@ -76,6 +76,9 @@ type Options struct {
 	// because the processes are not live.
 	Replay bool
 	Speed  float64 // initial replay speed; 0 means 1
+	// Rewind is how much of the recent past to keep for [ and ]; 0 turns
+	// rewind off.
+	Rewind time.Duration
 }
 
 // Feed supplies snapshots: the live metrics.Sampler, or a recording being
@@ -141,6 +144,11 @@ type Model struct {
 
 	diag     *insight.Diagnoser
 	insights []insight.Insight // what the "What's happening" card says
+
+	past       *history          // the recent past, nil when rewind is off
+	at         int64             // the sample shown while rewound; -1 when live
+	liveSnap   *metrics.Snapshot // the newest snapshot, kept whole while rewound
+	energyLive float64           // energy used since pulse started, counted while rewound too
 	// learnBack is the tab e was pressed on, so esc in Learn returns to
 	// it; -1 when Learn was opened directly.
 	learnBack tab
@@ -182,6 +190,8 @@ func New(s Feed, opts Options) Model {
 		tempHist:   widget.NewRing(historyLen),
 		diag:       insight.NewDiagnoser(info),
 		learnBack:  -1,
+		past:       newHistory(opts.Rewind, opts.Interval),
+		at:         -1,
 	}
 	for range info.Clusters {
 		m.clusterHist = append(m.clusterHist, widget.NewRing(historyLen))
@@ -284,9 +294,51 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// apply takes a new sample: it always goes into the rewind history, and
+// onto the screen unless the screen shows the past.
 func (m *Model) apply(s *metrics.Snapshot) {
-	m.snap = s
-	m.now = s.Time
+	ins := m.diag.Update(s)
+	procWatts := 0.0
+	for i := range s.Processes {
+		procWatts += s.Processes[i].PowerW
+	}
+	watts := procWatts
+	if s.Power != nil {
+		watts = s.Power.Total
+	}
+	m.energyLive += watts * s.Interval.Seconds()
+	m.liveSnap = s
+	if m.past != nil {
+		m.past.add(entry{snap: m.past.trim(s, m.detailPID), insights: ins, watts: watts, procWatts: procWatts, energyJ: m.energyLive})
+	}
+	if m.rewound() {
+		if m.at < m.past.first { // the moment shown has fallen out of the window
+			m.showPast(m.past.first)
+		}
+		return
+	}
+	m.snap, m.now, m.insights, m.procWatts, m.energyJ = s, s.Time, ins, procWatts, m.energyLive
+	m.pushPoint(s, watts)
+	m.table.rebuild(s.Processes)
+}
+
+// resetRings empties every graph's history, before it is rebuilt from the
+// rewind history.
+func (m *Model) resetRings() {
+	for _, r := range []**widget.Ring{&m.cpuHist, &m.memHist, &m.rxHist, &m.txHist, &m.readHist, &m.wrHist,
+		&m.pressHist, &m.swapHist, &m.powerHist, &m.tempHist} {
+		*r = widget.NewRing(historyLen)
+	}
+	for i := range m.clusterHist {
+		m.clusterHist[i] = widget.NewRing(historyLen)
+	}
+	m.detailHist, m.detailHistPID = widget.NewRing(historyLen), m.detailPID
+}
+
+// pushPoint adds one sample to every graph's history. Live sampling and
+// the rewind rebuild both go through here, so a rewound graph is the graph
+// that was on screen then.
+func (m *Model) pushPoint(s *metrics.Snapshot, watts float64) {
 	m.cpuHist.Push(s.CPU.Total.Busy())
 	m.memHist.Push(s.Memory.UsedFraction())
 	m.rxHist.Push(s.Network.RxBps)
@@ -299,30 +351,19 @@ func (m *Model) apply(s *metrics.Snapshot) {
 		m.pressHist.Push(s.Memory.UsedFraction())
 	}
 	m.swapHist.Push(float64(s.Memory.SwapUsed))
-	m.procWatts = 0
-	for i := range s.Processes {
-		m.procWatts += s.Processes[i].PowerW
-	}
-	watts := m.procWatts
-	if s.Power != nil {
-		watts = s.Power.Total
-	}
 	m.powerHist.Push(watts)
-	m.energyJ += watts * s.Interval.Seconds()
 	if t := s.Thermal; t != nil {
 		if g, ok := t.Group(metrics.GroupCPU); ok {
 			m.tempHist.Push(g.Max)
 		}
 	}
-	m.insights = m.diag.Update(s)
 	for i, l := range s.CPU.Clusters {
 		if i < len(m.clusterHist) {
 			m.clusterHist[i].Push(l.Busy())
 		}
 	}
-	m.table.rebuild(s.Processes)
 	if m.detailPID != 0 {
-		if p := m.findProc(m.detailPID); p != nil {
+		if p := findIn(s, m.detailPID); p != nil {
 			if m.detailHistPID != m.detailPID {
 				m.detailHist = widget.NewRing(historyLen)
 				m.detailHistPID = m.detailPID
@@ -332,13 +373,15 @@ func (m *Model) apply(s *metrics.Snapshot) {
 	}
 }
 
-func (m Model) findProc(pid int) *metrics.Process {
-	if m.snap == nil {
+func (m Model) findProc(pid int) *metrics.Process { return findIn(m.snap, pid) }
+
+func findIn(s *metrics.Snapshot, pid int) *metrics.Process {
+	if s == nil {
 		return nil
 	}
-	for i := range m.snap.Processes {
-		if m.snap.Processes[i].PID == pid {
-			return &m.snap.Processes[i]
+	for i := range s.Processes {
+		if s.Processes[i].PID == pid {
+			return &s.Processes[i]
 		}
 	}
 	return nil
@@ -507,6 +550,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.explain()
 			return m, nil
 		}
+	case "[", "]":
+		m.step(map[string]int64{"[": -1, "]": 1}[key])
+		return m, nil
+	case "{", "}":
+		m.jump(map[string]int{"{": -1, "}": 1}[key])
+		return m, nil
 	case "esc":
 		switch {
 		case m.showHelp:
@@ -519,6 +568,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filterIn.SetValue("")
 			m.table.filter = ""
 			m.rebuildTable()
+		case m.rewound():
+			m.goLive()
 		}
 		return m, nil
 	}
@@ -628,16 +679,39 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// openDetail shows p's details. Its CPU graph starts from what the rewind
+// history remembers of it, ending at the moment on screen.
 func (m *Model) openDetail(p *metrics.Process) {
 	m.detailPID = p.PID
 	m.detailHist = widget.NewRing(historyLen)
-	m.detailHist.Push(p.CPU)
 	m.detailHistPID = p.PID
+	if m.past != nil && m.past.len() > 0 {
+		end := m.past.newest()
+		if m.rewound() {
+			end = m.at
+		}
+		for j := max(m.past.first, end-historyLen+1); j <= end; j++ {
+			if q := findIn(m.past.at(j).snap, p.PID); q != nil {
+				m.detailHist.Push(q.CPU)
+			}
+		}
+		// Live, the newest entry is this sample; a process too quiet to be
+		// kept in it still needs its current value.
+		if m.rewound() || findIn(m.past.at(end).snap, p.PID) != nil {
+			return
+		}
+	}
+	m.detailHist.Push(p.CPU)
 }
 
 func (m *Model) askKill(p *metrics.Process, force bool) {
 	if m.replay {
 		m.setStatus("this is a recording: its processes are not running here", true)
+		return
+	}
+	if m.rewound() {
+		// The process may have exited since, and its PID gone to another.
+		m.setStatus("this is the past: signals are off (esc returns to live)", true)
 		return
 	}
 	sig := syscall.SIGTERM
@@ -690,6 +764,10 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.table.move(d)
 		}
 	case tea.MouseButtonLeft:
+		if m.rewound() && msg.Y == m.h-1 && m.confirm == nil && !m.filtering {
+			m.timelineClick(msg.X)
+			return m, nil
+		}
 		if msg.Y >= 2 && msg.Y <= 3 { // tab row or its underline
 			if t, ok := m.tabAt(msg.X); ok {
 				m.switchTab(t)

@@ -25,6 +25,7 @@ func configPathHint() string { return config.Path() }
 type uiFlags struct {
 	theme, configPath string
 	noMouse, noState  bool
+	rewind            time.Duration
 }
 
 func (f *uiFlags) register(fs *flag.FlagSet) {
@@ -32,12 +33,17 @@ func (f *uiFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.configPath, "config", config.Path(), "settings `file`")
 	fs.BoolVar(&f.noMouse, "no-mouse", false, "disable mouse support")
 	fs.BoolVar(&f.noState, "no-state", false, "neither restore nor save the last session")
+	fs.DurationVar(&f.rewind, "rewind", defaultRewind, "keep this much of the recent past to rewind through with [ and ] (`duration`; 0 = off)")
 }
+
+// defaultRewind is half an hour: at 1 s, 1800 samples, about 35 MiB.
+const defaultRewind = 30 * time.Minute
 
 // settings is the merged result of defaults, the last session, the config
 // file and the command line, in increasing priority.
 type settings struct {
 	interval time.Duration
+	rewind   time.Duration
 	prefs    ui.Prefs
 	mouse    bool
 	remember bool
@@ -55,7 +61,16 @@ func loadSettings(f uiFlags, set map[string]bool, flagInterval time.Duration, fl
 	if err := flagPrefs.Validate(); err != nil {
 		return settings{}, usageError{err}
 	}
-	s := settings{interval: time.Second, mouse: true, cfg: cfg, remember: cfg.ShouldRemember() && !f.noState}
+	s := settings{interval: time.Second, rewind: defaultRewind, mouse: true, cfg: cfg, remember: cfg.ShouldRemember() && !f.noState}
+	if cfg.Rewind != nil {
+		s.rewind = *cfg.Rewind
+	}
+	if set["rewind"] {
+		if f.rewind < 0 {
+			return settings{}, usageError{fmt.Errorf("--rewind must not be negative")}
+		}
+		s.rewind = f.rewind
+	}
 
 	if s.remember {
 		if st, ok := config.LoadState(config.StatePath()); ok {
@@ -195,7 +210,7 @@ func runUI(args []string, stdout, stderr io.Writer) error {
 		feed = rec
 	}
 
-	model, err := runProgram(ui.New(feed, ui.Options{Interval: s.interval, Version: version, Prefs: s.prefs}), s.mouse)
+	model, err := runProgram(ui.New(feed, ui.Options{Interval: s.interval, Version: version, Prefs: s.prefs, Rewind: s.rewind}), s.mouse)
 	if err != nil && log != nil {
 		log.Error("UI stopped with an error", "err", err)
 	}

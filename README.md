@@ -28,6 +28,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 - **Hardware counters per process.** **IPC** (instructions per cycle) shows whether a program keeps the core busy or stalls on memory. **Power in watts** per process is shown too (macOS).
 - **Measured power and GPU.** Whole-machine watts from the SMC and per-domain energy from IOReport on macOS, without root; RAPL package power and AMD GPU load on Linux.
 - **Container-aware.** Inside Docker or Kubernetes, pulse shows usage against the cgroup's memory and CPU limits, CPU throttling and the allowed cores, not the host's totals.
+- **Rewind.** Press `[` to step back through the last half hour, or `{` to jump to the moment something changed ("memory is tight", "the disk is 97% full"). Every view shows that moment, graphs included, and the footer becomes a timeline you can click. `esc` returns to live.
 - **Record, replay, export.** Record a session and replay it later at any speed, stream JSON lines, or serve Prometheus metrics.
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.
 - **One tab per resource, like Activity Monitor.** Memory, Energy, Disk and Network each explain their resource and rank every process by it.
@@ -94,6 +95,8 @@ pulse doctor                             # what works on this machine, and why n
 Prometheus metrics are documented field by field, with a compatibility promise, in [docs/json.md](docs/json.md) and
 [docs/metrics.md](docs/metrics.md).
 
+Rewind keeps the last 30 minutes (`--rewind 1h` for more, at most 3,600 samples; `--rewind 0` to turn it off). It stores each sample with only its busiest processes, about 20 KiB a sample, so half an hour costs about 35 MiB.
+
 pulse remembers the view, sort, tree mode and interval between runs. To pin settings instead, run `pulse config --init` and edit `~/.config/pulse/config.toml`; `pulse config` shows where everything lives. Precedence: defaults, then the last session, then the config file, then flags. See `man pulse` for everything.
 
 | Key | Action |
@@ -103,6 +106,7 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 | `↑↓` `j k` `pgup pgdn` `g G` | move selection |
 | `enter` | live process details |
 | `e` | explain what is on screen (opens its Learn topic; `esc` returns) |
+| `[` `]` · `{` `}` | rewind: one sample back / forward · previous / next event (`esc`: live) |
 | `/` · `esc` | filter · clear / back |
 | `c m w i d T p n` | sort by CPU, memory, power\*, IPC\*, disk, CPU time, PID, name (press again to reverse) |
 | `t` · `u` | tree view · only my processes |
@@ -255,7 +259,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELO
 
 ## Roadmap
 
-- **Rewind.** Keep the last half hour in memory and scroll back through it in the live UI, with markers such as "memory pressure turned yellow" or "Xcode started".
 - **A deeper process view.** Threads and the cluster each runs on, the memory map (code, heap, stacks, libraries), open files and sockets.
 
 - **CPU and Neural Engine power on newer Macs.** On the M6 with macOS 27, IOReport publishes only GPU energy to unprivileged processes, so pulse shows the SMC whole-machine figure with the GPU as its one known part.

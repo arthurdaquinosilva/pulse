@@ -24,6 +24,8 @@ var helpGroups = []bindingGroup{
 		{"5 6 7 8", "Memory · Energy · Disk · Network", ""},
 		{"tab ←/→", "next / previous view", ""},
 		{"e", "explain what is on screen (opens Learn; esc returns)", ""},
+		{"[ ]", "rewind: one sample back / forward (esc: live)", ""},
+		{"{ }", "rewind: previous / next event on the timeline", ""},
 		{"space", "pause / resume sampling", ""},
 		{"+ / -", "slower / faster refresh (replay: speed)", ""},
 		{"? h", "toggle this help", ""},

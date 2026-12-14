@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Rewind.** pulse keeps the last 30 minutes in memory. `[` and `]` step one sample back or forward, `{` and `}`
+  jump to the previous or next event (an observation appearing on the What's happening card), and `esc` returns to
+  live. Every view shows that moment, graphs included; the footer becomes a timeline with the events marked, and a
+  click on it jumps there. Each sample keeps its busiest processes (by CPU, memory, power and disk), about 20 KiB,
+  so half an hour costs about 35 MiB. Signals are off while rewound. `--rewind DURATION` or `rewind` in the config
+  file changes the window; 0 turns it off. Works in replays too.
+- A process's detail view starts with its CPU history from the rewind buffer instead of an empty graph.
+
+### Fixed
+- The demo screenshots no longer show each sample twice in the graphs.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

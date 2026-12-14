@@ -90,7 +90,9 @@ func (m Model) header() chrome.Header {
 			state += style.S.Muted.Render("  ") + style.S.Subtle.Render(m.snap.Time.Format("Jan 02 15:04:05"))
 		}
 	}
-	if m.paused {
+	if m.rewound() {
+		state = style.FG(style.C.Purple).Render("◀") + style.S.Muted.Render(" rewind  ") + style.S.Subtle.Render(m.snap.Time.Format("15:04:05"))
+	} else if m.paused {
 		state = style.FG(style.C.Yellow).Render("❚❚") + style.FG(style.C.Yellow).Render(" paused")
 		if m.ended {
 			state = style.FG(style.C.Yellow).Render("■") + style.FG(style.C.Yellow).Render(" ended")
@@ -140,6 +142,8 @@ func (m Model) viewFooter() string {
 			layout.FitLeft(chrome.Hint("enter", "apply")+"   "+chrome.Hint("esc", "clear")+"  ", 30)
 	case m.showHelp:
 		hints = []string{chrome.Hint("esc", "close")}
+	case m.rewound():
+		return m.viewTimeline()
 	case m.detailPID != 0:
 		hints = []string{chrome.Hint("esc", "back"), chrome.Hint("x", "terminate"), chrome.Hint("X", "kill"), chrome.Hint("space", "pause")}
 	case m.tab == tabLearn && m.learnBack >= 0:
@@ -350,6 +354,9 @@ func (m Model) renderTable(title, info string, ids []colID, w, h int, toolbar st
 	}
 	if toolbar != "" {
 		tb.Above = []string{toolbar, ""}
+	}
+	if m.rewound() {
+		info += style.S.Faint.Render("  ·  ") + style.S.Muted.Render(fmt.Sprintf("the %d busiest kept", len(m.snap.Processes)))
 	}
 	return tb.Render(title, info, w, h, false)
 }

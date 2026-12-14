@@ -96,6 +96,14 @@ instead of the default (see
 .B \-\-no\-state
 Neither restore nor save the last session.
 .TP
+.BI \-\-rewind " duration"
+Keep this much of the recent past (default 30m, at most 3600 samples) to
+rewind through with
+.B [
+and
+.BR ] ;
+0 turns rewind off.
+.TP
 .B \-\-no\-mouse
 Disable mouse support.
 .TP
@@ -168,6 +176,13 @@ Explain what is on screen: open the Learn topic behind the most important
 observation on the Overview, or behind the current view;
 .B esc
 returns.
+.TP
+.B [ ], { }
+Rewind: step one sample back or forward, or jump to the previous or next
+event (a new observation on the What's happening card). Every view shows
+that moment, and the footer turns into a timeline you can click;
+.B esc
+returns to live. Signals are off while rewound.
 .TP
 .B /
 Filter by name, command, user or PID.

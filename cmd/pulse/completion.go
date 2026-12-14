@@ -11,7 +11,7 @@ const (
 	sortWords  = "cpu memory power ipc disk threads time pid name user"
 	themeWords = "dark light colorblind mono"
 	cmdWords   = "record replay serve doctor config completion version help"
-	flagWords  = "-i --json --stream -n --record --tab --sort --tree --theme --config --no-mouse --no-state --debug --version --help"
+	flagWords  = "-i --json --stream -n --record --tab --sort --tree --theme --config --no-mouse --no-state --rewind --debug --version --help"
 )
 
 func runCompletion(args []string, stdout, stderr io.Writer) error {
@@ -95,6 +95,7 @@ _pulse() {
         '--config[settings file]:file:_files'
         '--no-mouse[disable mouse support]'
         '--no-state[neither restore nor save the session]'
+        '--rewind[how much of the past to keep]:duration (e.g. 30m, 0 = off):'
         '--debug[write a diagnostic log]:file:_files'
         '--version[print version]'
     )
@@ -137,6 +138,7 @@ complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l theme -x -a '@TH
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l config -r -F -d 'settings file'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l no-mouse -d 'disable mouse support'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l no-state -d 'do not remember the session'
+complete -c pulse -n "__fish_seen_subcommand_from replay; or not __fish_seen_subcommand_from $cmds" -l rewind -x -d 'how much of the past to keep'
 complete -c pulse -n "__fish_seen_subcommand_from record serve; or not __fish_seen_subcommand_from $cmds" -l debug -r -F -d 'write a diagnostic log'
 complete -c pulse -n "__fish_seen_subcommand_from record replay" -F
 complete -c pulse -n "__fish_seen_subcommand_from replay" -l speed -x -d 'playback speed'
