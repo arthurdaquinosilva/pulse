@@ -10,10 +10,8 @@ make run              # build and start
 make check            # gofmt + vet + tests: run before every commit
 ```
 
-Go 1.26 or newer. The UI kit, [tuikit](https://github.com/arthurdaquinosilva/tuikit), is a private module for now:
-you need read access to it, and Go must fetch it directly rather than through the public proxy. The Makefile sets
-this up; for plain `go` commands, run `go env -w GOPRIVATE=github.com/arthurdaquinosilva/*` once. To change pulse
-and tuikit together, check tuikit out next to pulse and run `go work init . ../tuikit` (go.work is not committed). On macOS you also need the Xcode Command Line Tools (cgo). For `make test-linux` you need Docker
+Go 1.26 or newer. The UI comes from [tuikit](https://github.com/arthurdaquinosilva/tuikit), an ordinary Go module.
+To change pulse and tuikit together, check tuikit out next to pulse and run `go work init . ../tuikit` (go.work is not committed). On macOS you also need the Xcode Command Line Tools (cgo). For `make test-linux` you need Docker
 (colima works).
 
 ## How the code is laid out

@@ -5,9 +5,6 @@ PREFIX  ?= /usr/local
 
 MANDIR  ?= $(PREFIX)/share/man/man1
 
-# tuikit is a private module: fetch it from GitHub (with your git
-# credentials) rather than the public module proxy.
-export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 FUZZTIME ?= 30s
 
 .PHONY: all build run test race vet fmt lint vuln check fuzz bench overhead probe-check frames screenshots hero dist test-linux install uninstall clean

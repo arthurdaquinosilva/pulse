@@ -10,11 +10,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # tuikit is a private module: fetch it from GitHub directly, with the
-  # read-only deploy key below, instead of the public module proxy.
-  GOPRIVATE: github.com/arthurdaquinosilva/*
-
 jobs:
   test:
     strategy:
@@ -27,15 +22,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: access tuikit (private module, read-only deploy key)
-        env:
-          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - name: vet
@@ -68,15 +54,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: access tuikit (private module, read-only deploy key)
-        env:
-          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
       - name: staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
 
@@ -90,15 +67,6 @@ jobs:
           # issues fixed in it, which is what users should build with.
           go-version: stable
           check-latest: true
-      - name: access tuikit (private module, read-only deploy key)
-        env:
-          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
@@ -109,15 +77,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: access tuikit (private module, read-only deploy key)
-        env:
-          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
       - name: fuzz every parser
         run: make fuzz FUZZTIME=${{ github.event_name == 'schedule' && '5m' || '15s' }}
       - name: keep failing inputs
@@ -134,15 +93,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: access tuikit (private module, read-only deploy key)
-        env:
-          KEY: ${{ secrets.TUIKIT_DEPLOY_KEY }}
-        run: |
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/tuikit && chmod 600 ~/.ssh/tuikit
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf 'Host github.com\n  IdentityFile ~/.ssh/tuikit\n  IdentitiesOnly yes\n' >> ~/.ssh/config
-          git config --global url."git@github.com:arthurdaquinosilva/tuikit".insteadOf "https://github.com/arthurdaquinosilva/tuikit"
       - name: static Linux binaries
         run: |
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/pulse
