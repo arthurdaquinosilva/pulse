@@ -30,6 +30,15 @@ func (s *Source) Explain(topic string) (why, fix string) {
 		return s.explainRAPL()
 	case "gpu":
 		return s.explainGPU(), ""
+	case "clocks":
+		if !s.exists(s.cpuDir(0, "cpufreq")...) {
+			return "no cpufreq for the CPUs: virtual machines and some kernels do not expose clock speeds", ""
+		}
+		return "cpufreq is present but publishes no current speed", ""
+	case "clock-steps":
+		return "cpufreq has no stats/time_in_state (kernel built without CONFIG_CPU_FREQ_STAT): only the current speed is known", ""
+	case "thermal":
+		return "no hwmon temperatures, thermal zones, fans or throttle counters (common in virtual machines and containers)", ""
 	case "limits":
 		cg := strings.TrimSpace(s.read("proc", "self", "cgroup"))
 		if cg == "" {

@@ -41,9 +41,9 @@ func TestJSONNaming(t *testing.T) {
 	unitless := map[string]bool{
 		"schema": true, "ipc": true, "lifetime_ipc": true, "load_avg": true,
 		"instructions": true, "cycles": true, "faults": true, "pageins": true,
-		"ctx_switches": true, "syscalls": true,
+		"ctx_switches": true, "syscalls": true, "sensors": true,
 	}
-	units := []string{"_bytes", "_ps", "_ns", "_ms", "_ratio", "_percent", "_watts", "_cores"}
+	units := []string{"_bytes", "_ps", "_ns", "_ms", "_ratio", "_percent", "_watts", "_cores", "_mhz", "_celsius", "_rpm"}
 	for path, ty := range jsonFields() {
 		name := path[strings.LastIndex(path, ".")+1:]
 		if name == "" || !snake.MatchString(name) {

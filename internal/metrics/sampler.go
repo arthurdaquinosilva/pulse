@@ -40,12 +40,16 @@ type Sampler struct {
 	meta  map[procKey]procMeta
 	users map[uint32]string
 
-	limits     LimitsReader // optional readers, nil when not implemented
-	power      PowerReader
-	gpu        GPUReader
-	prevLimits LimitsRaw
-	hasLimits  bool
-	prevEnergy map[string]uint64
+	limits      LimitsReader // optional readers, nil when not implemented
+	power       PowerReader
+	gpu         GPUReader
+	clocks      ClocksReader
+	thermal     ThermalReader
+	prevLimits  LimitsRaw
+	prevClocks  ClocksRaw
+	prevThermal ThermalRaw
+	hasLimits   bool
+	prevEnergy  map[string]uint64
 }
 
 // NewSampler reads static system information and takes a baseline reading,
@@ -75,6 +79,8 @@ func NewSamplerWithClock(src Source, now func() time.Time) (*Sampler, error) {
 	s.limits, _ = src.(LimitsReader)
 	s.power, _ = src.(PowerReader)
 	s.gpu, _ = src.(GPUReader)
+	s.clocks, _ = src.(ClocksReader)
+	s.thermal, _ = src.(ThermalReader)
 	if _, err := s.Sample(); err != nil {
 		return nil, err
 	}
@@ -338,6 +344,16 @@ func (s *Sampler) optional(snap *Snapshot, dt float64) {
 	if s.gpu != nil {
 		if g, ok := s.gpu.GPU(); ok {
 			snap.GPU = &GPUSnapshot{Name: g.Name, Util: clamp01(g.Util), MemUsed: g.MemUsed}
+		}
+	}
+	if s.clocks != nil {
+		if c, ok := s.clocks.Clocks(); ok {
+			snap.Clocks = s.clocksSnap(c)
+		}
+	}
+	if s.thermal != nil {
+		if t, ok := s.thermal.Thermal(); ok {
+			snap.Thermal = s.thermalSnap(t, dt)
 		}
 	}
 }

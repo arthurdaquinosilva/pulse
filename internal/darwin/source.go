@@ -31,6 +31,7 @@ type Source struct {
 	cpuBuf  []C.pl_cpu_ticks
 	procBuf []C.pl_proc
 	netBuf  []C.pl_netif
+	clocks  clockState
 }
 
 // New returns a Source for the running Mac.

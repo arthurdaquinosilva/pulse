@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,32 +29,8 @@ func TestScreenshots(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	defer lipgloss.SetColorProfile(prev)
 
-	demo := metricstest.NewDemo()
-	now := demo.Start
-	s, err := metrics.NewSamplerWithClock(demo, func() time.Time { return now })
-	if err != nil {
-		t.Fatal(err)
-	}
 	const w, h = 120, 38
-	var tm tea.Model = New(s, Options{Interval: time.Second, Version: "v0.1.0"})
-	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
-	// The detail view keeps its own per-process history, which only grows
-	// while it is open: run a second model with it open from the start.
-	var detail tea.Model
-	for i := 0; i < 150; i++ { // fill the history graphs
-		now = now.Add(time.Second)
-		snap, err := s.Sample()
-		if err != nil {
-			t.Fatal(err)
-		}
-		tm, _ = tm.Update(snapMsg{snap: snap})
-		if i == 0 {
-			detail = press(tm.(Model), "2", "enter")
-		} else {
-			detail, _ = detail.Update(snapMsg{snap: snap})
-		}
-	}
-	m := tm.(Model)
+	m, detail := demoModel(t, w, h, 150)
 
 	shots := []struct {
 		file, title string
@@ -83,5 +60,47 @@ func TestScreenshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("wrote %s (%d KiB)", sh.file, len(svg)/1024)
+	}
+}
+
+// demoModel runs the demo machine for n simulated seconds, at one sample a
+// second, and returns the model plus a second one that has had a process's
+// detail view open from the start (its history only grows while open).
+func demoModel(t testing.TB, w, h, n int) (Model, tea.Model) {
+	t.Helper()
+	demo := metricstest.NewDemo()
+	now := demo.Start
+	s, err := metrics.NewSamplerWithClock(demo, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tm tea.Model = New(s, Options{Interval: time.Second, Version: "v0.1.0"})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	var detail tea.Model
+	for i := 0; i < n; i++ {
+		now = now.Add(time.Second)
+		snap, err := s.Sample()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tm, _ = tm.Update(snapMsg{snap: snap})
+		if i == 0 {
+			detail = press(tm.(Model), "2", "enter")
+		} else {
+			detail, _ = detail.Update(snapMsg{snap: snap})
+		}
+	}
+	return tm.(Model), detail
+}
+
+// TestDemoFrames renders every tab from the demo machine with realistic
+// rates (TestFramesFitTerminal samples faster than the demo's clock). With
+// PULSE_DUMP=1 it prints them.
+func TestDemoFrames(t *testing.T) {
+	for _, sz := range [][2]int{{120, 38}, {90, 30}, {200, 55}} {
+		m, _ := demoModel(t, sz[0], sz[1], 150)
+		for _, k := range []string{"1", "5", "6", "e"} {
+			checkFrame(t, fmt.Sprintf("demo-%s@%dx%d", k, sz[0], sz[1]), press(m, k).View(), sz[0], sz[1])
+		}
 	}
 }

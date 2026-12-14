@@ -20,6 +20,14 @@ type Fake struct {
 	Container    *metrics.LimitsRaw // advanced by 0.5 CPU-seconds per read
 	PowerDomains []string           // each draws 1 W more than the last
 	GPUName      string             // reports 40% utilisation
+	// Clocks enables per-CPU residency counters: each read, every CPU spends
+	// 3 ticks at the top of its steps (StepsMHz) and 1 at the bottom.
+	StepsMHz []float64
+	// Thermal enables a thermal reading: these sensors, one fan, and
+	// ThermalPressure.
+	Sensors         []metrics.Sensor
+	ThermalPressure string
+	Throttles       bool // adds a throttle counter that grows by 2 per read
 }
 
 // New returns a Fake with a 3-cluster, 12-core topology.
@@ -187,4 +195,28 @@ func (f *Fake) GPU() (metrics.GPURaw, bool) {
 		return metrics.GPURaw{}, false
 	}
 	return metrics.GPURaw{Name: f.GPUName, Util: 0.4, MemUsed: 3 << 30}, true
+}
+
+// Clocks implements metrics.ClocksReader.
+func (f *Fake) Clocks() (metrics.ClocksRaw, bool) {
+	if len(f.StepsMHz) == 0 {
+		return metrics.ClocksRaw{}, false
+	}
+	var c metrics.ClocksRaw
+	for range f.Info.LogicalCPUs {
+		t := make([]uint64, len(f.StepsMHz))
+		t[0], t[len(t)-1] = f.step, 3*f.step
+		c.CPUs = append(c.CPUs, metrics.CPUClockRaw{StepsMHz: f.StepsMHz, Ticks: t})
+	}
+	return c, true
+}
+
+// Thermal implements metrics.ThermalReader.
+func (f *Fake) Thermal() (metrics.ThermalRaw, bool) {
+	if f.Sensors == nil {
+		return metrics.ThermalRaw{}, false
+	}
+	return metrics.ThermalRaw{Pressure: f.ThermalPressure, Sensors: f.Sensors,
+		Throttles: 2 * f.step, HasThrottles: f.Throttles,
+		Fans: []metrics.Fan{{Name: "Fan", RPM: 2000, MinRPM: 1000, MaxRPM: 5000}}}, true
 }

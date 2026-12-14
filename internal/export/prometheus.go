@@ -214,6 +214,45 @@ func WritePrometheus(out io.Writer, info metrics.SystemInfo, s *metrics.Snapshot
 			w.gauge("pulse_gpu_memory_used_bytes", "Memory the GPU has in use.", float64(g.MemUsed), "gpu", g.Name)
 		}
 	}
+	if c := s.Clocks; c != nil {
+		w.family("pulse_cpu_cluster_frequency_mhz", "Average clock speed of each cluster's cores while running, over the last interval.", "gauge")
+		for _, cl := range c.Clusters {
+			w.sample("pulse_cpu_cluster_frequency_mhz", cl.MHz, "cluster", cl.Name)
+		}
+		w.family("pulse_cpu_cluster_max_frequency_mhz", "The fastest each cluster can run.", "gauge")
+		for _, cl := range c.Clusters {
+			w.sample("pulse_cpu_cluster_max_frequency_mhz", cl.MaxMHz, "cluster", cl.Name)
+		}
+		w.family("pulse_cpu_frequency_mhz", "Average clock speed of each logical CPU while running; 0 if it was idle.", "gauge")
+		for i, cpu := range c.CPUs {
+			w.sample("pulse_cpu_frequency_mhz", cpu.MHz, "cpu", strconv.Itoa(i))
+		}
+	}
+	if t := s.Thermal; t != nil {
+		w.family("pulse_temperature_celsius", "Hottest sensor in each group (CPU, GPU, SSD, Battery, Board).", "gauge")
+		for _, g := range t.Groups {
+			w.sample("pulse_temperature_celsius", g.Max, "group", g.Name)
+		}
+		if len(t.Fans) > 0 {
+			w.family("pulse_fan_speed_rpm", "Fan speed.", "gauge")
+			for _, f := range t.Fans {
+				w.sample("pulse_fan_speed_rpm", f.RPM, "fan", f.Name)
+			}
+		}
+		if t.Pressure != "" {
+			w.family("pulse_thermal_pressure", "The operating system's thermal pressure level: 1 for the current level, 0 for the others.", "gauge")
+			for _, lvl := range []string{metrics.PressureNominal, metrics.PressureModerate, metrics.PressureHeavy, metrics.PressureTrapping, metrics.PressureSleeping} {
+				v := 0.0
+				if lvl == t.Pressure {
+					v = 1
+				}
+				w.sample("pulse_thermal_pressure", v, "level", lvl)
+			}
+		}
+		if r := t.ThrottlesPerS; r != nil {
+			w.gauge("pulse_thermal_throttles_ps", "Thermal throttling events per second, summed over CPUs (Linux).", *r)
+		}
+	}
 	if l := s.Limits; l != nil {
 		if l.MemLimit > 0 {
 			w.gauge("pulse_cgroup_memory_limit_bytes", "Memory limit of pulse's cgroup.", float64(l.MemLimit))

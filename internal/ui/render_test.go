@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/arthurdaquinosilva/pulse/internal/insight"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
@@ -72,6 +73,7 @@ func TestFramesFitTerminal(t *testing.T) {
 		"mac":       func() metrics.Source { return metricstest.New() },
 		"linux":     func() metrics.Source { return metricstest.NewLinux() },
 		"container": func() metrics.Source { return metricstest.NewContainer() },
+		"demo":      func() metrics.Source { return metricstest.NewDemo() },
 	}
 	for osName, mk := range sources {
 		for _, sz := range sizes {
@@ -94,6 +96,8 @@ func TestFramesFitTerminal(t *testing.T) {
 				"network":    press(m, "8"),
 				"memdetail":  press(m, "5", "down", "enter"),
 				"disktree":   press(m, "7", "t"),
+				"explain":    press(m, "e"),
+				"explainmem": press(m, "5", "e"),
 			}
 			for name, v := range views {
 				checkFrame(t, fmt.Sprintf("%s/%s@%dx%d", osName, name, w, h), v.View(), w, h)
@@ -251,5 +255,47 @@ func TestHardwarePowerShown(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(press(newTestModelFrom(t, metricstest.NewLinux(), 160, 48), "6").View()), "sudo") {
 		t.Error("linux without RAPL access should explain how to get it")
+	}
+}
+
+// Every insight links a Learn topic that exists on its platform, and so
+// does every tab.
+func TestExplainTopicsExist(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		content := renderLearn(100, goos)
+		for _, tp := range insight.Topics {
+			if tp == insight.TopicLimits && goos == "darwin" {
+				continue // container limits are read on Linux only
+			}
+			if title := topicTitle(tp, goos); learnLine(content, title) < 0 {
+				t.Errorf("%s: insight topic %s -> %q is not in Learn", goos, tp, title)
+			}
+		}
+		for tb, v := range tabTopic {
+			if title := pick(v, goos); learnLine(content, title) < 0 {
+				t.Errorf("%s: tab %s -> %q is not in Learn", goos, tabNames[tb], title)
+			}
+		}
+	}
+}
+
+func TestExplainOpensTopicAndReturns(t *testing.T) {
+	m := newTestModelFrom(t, metricstest.NewLinux(), 120, 40)
+	m = press(m, "5", "e")
+	if m.tab != tabLearn || m.learnBack != tabMemory {
+		t.Fatalf("tab %v back %v", m.tab, m.learnBack)
+	}
+	top := strings.Split(m.learn.View(), "\n")[0]
+	if !strings.Contains(ansi.Strip(top), "Memory categories: Apps, Kernel") {
+		t.Fatalf("Learn opened at %q", ansi.Strip(top))
+	}
+	m = press(m, "esc")
+	if m.tab != tabMemory {
+		t.Fatalf("esc went to %v", m.tab)
+	}
+	// Opening Learn directly: esc stays.
+	m = press(m, "4", "esc")
+	if m.tab != tabLearn {
+		t.Fatalf("esc left Learn opened directly: %v", m.tab)
 	}
 }

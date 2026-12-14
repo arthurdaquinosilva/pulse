@@ -25,6 +25,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
+#include <notify.h>
 
 // mach_host_self() hands out a new send right on every call; grab it once.
 static mach_port_t g_host = MACH_PORT_NULL;
@@ -578,4 +579,291 @@ int pl_gpu_read(pl_gpu *out) {
     }
     IOObjectRelease(it);
     return found;
+}
+
+// --------------------------------------------------------------- clocks ---
+
+// IOReport state channels: each sample holds, per state, the time spent in
+// it (residency). The performance states of a core are named VxPy, where x
+// counts up from the slowest voltage/frequency step; IDLE (and on some
+// chips DOWN or OFF) are the times the core was not running.
+extern int32_t IOReportStateGetCount(CFDictionaryRef item);
+extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef item, int32_t idx);
+extern int64_t IOReportStateGetResidency(CFDictionaryRef item, int32_t idx);
+
+#define PL_CLK_MAX_CORES 256
+
+static IOReportSubscriptionRef g_clk_sub = NULL;
+static CFMutableDictionaryRef g_clk_channels = NULL;
+static CFDictionaryRef g_clk_prev = NULL;
+static int g_clk_state = 0; // 0 untried, 1 ready, -1 unavailable
+static pl_clock_core g_clk[PL_CLK_MAX_CORES];
+static int g_clk_n = 0;
+
+static void clk_init(void) {
+    g_clk_state = -1;
+    CFDictionaryRef ch = IOReportCopyChannelsInGroup(CFSTR("CPU Stats"), CFSTR("CPU Core Performance States"), 0, 0, 0);
+    if (!ch) return;
+    CFMutableDictionaryRef desired = CFDictionaryCreateMutableCopy(NULL, 0, ch);
+    CFRelease(ch);
+    g_clk_sub = IOReportCreateSubscription(NULL, desired, &g_clk_channels, 0, NULL);
+    CFRelease(desired);
+    if (!g_clk_sub || !g_clk_channels) return;
+    g_clk_prev = IOReportCreateSamples(g_clk_sub, g_clk_channels, NULL);
+    if (g_clk_prev) g_clk_state = 1;
+}
+
+// The cluster letter of a core channel such as "PACC0_MCPU2": the letter
+// just before "CPU" in the part after the last underscore.
+static char clk_kind(const char *name) {
+    const char *u = strrchr(name, '_');
+    const char *p = strstr(u ? u : name, "CPU");
+    return (p && p > (u ? u + 1 : name)) ? p[-1] : '?';
+}
+
+static void clk_sample(void) {
+    CFDictionaryRef cur = IOReportCreateSamples(g_clk_sub, g_clk_channels, NULL);
+    if (!cur) return;
+    CFDictionaryRef delta = IOReportCreateSamplesDelta(g_clk_prev, cur, NULL);
+    CFRelease(g_clk_prev);
+    g_clk_prev = cur;
+    if (!delta) return;
+    CFArrayRef items = CFDictionaryGetValue(delta, CFSTR("IOReportChannels"));
+    int n = 0;
+    if (items) {
+        for (CFIndex i = 0; i < CFArrayGetCount(items) && n < PL_CLK_MAX_CORES; i++) {
+            CFDictionaryRef item = CFArrayGetValueAtIndex(items, i);
+            char name[64] = "";
+            CFStringRef cn = IOReportChannelGetChannelName(item);
+            if (!cn || !CFStringGetCString(cn, name, sizeof(name), kCFStringEncodingUTF8)) continue;
+            if (!strstr(name, "CPU")) continue;
+            pl_clock_core *c = &g_clk[n];
+            c->kind = clk_kind(name);
+            int32_t states = IOReportStateGetCount(item);
+            int steps = 0;
+            for (int32_t k = 0; k < states && steps < PL_CLK_MAX_STEPS; k++) {
+                char sn[32] = "";
+                CFStringRef r = IOReportStateGetNameForIndex(item, k);
+                if (!r || !CFStringGetCString(r, sn, sizeof(sn), kCFStringEncodingUTF8)) continue;
+                if (sn[0] != 'V' || sn[1] < '0' || sn[1] > '9') continue; // IDLE, DOWN, OFF
+                int64_t res = IOReportStateGetResidency(item, k);
+                if (res > 0) c->ticks[steps] += (uint64_t)res;
+                steps++;
+            }
+            c->nsteps = steps;
+            n++;
+        }
+    }
+    g_clk_n = n;
+    CFRelease(delta);
+}
+
+int pl_clocks_read(pl_clock_core *out, int max) {
+    if (g_clk_state == 0) clk_init();
+    if (g_clk_state != 1) return -1;
+    clk_sample();
+    int n = g_clk_n < max ? g_clk_n : max;
+    memcpy(out, g_clk, (size_t)n * sizeof(*out));
+    return n > 0 ? n : -1;
+}
+
+int pl_freq_tables(pl_freq_table *out, int max) {
+    io_iterator_t it;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleARMIODevice"), &it) != KERN_SUCCESS)
+        return -1;
+    int n = 0;
+    io_object_t dev;
+    while ((dev = IOIteratorNext(it)) != MACH_PORT_NULL) {
+        // The power manager's node is "pmgr" on some chips and a child of it
+        // on others: look for the tables rather than the name.
+        CFTypeRef probe = IORegistryEntryCreateCFProperty(dev, CFSTR("voltage-states1-sram"), NULL, 0);
+        if (!probe) probe = IORegistryEntryCreateCFProperty(dev, CFSTR("voltage-states5-sram"), NULL, 0);
+        if (probe && n == 0) {
+            for (int id = 0; id < 64 && n < max; id++) {
+                char key[40];
+                snprintf(key, sizeof(key), "voltage-states%d-sram", id);
+                CFStringRef k = CFStringCreateWithCString(NULL, key, kCFStringEncodingUTF8);
+                CFTypeRef v = IORegistryEntryCreateCFProperty(dev, k, NULL, 0);
+                CFRelease(k);
+                if (!v) continue;
+                if (CFGetTypeID(v) == CFDataGetTypeID()) {
+                    CFIndex len = CFDataGetLength(v);
+                    const uint8_t *b = CFDataGetBytePtr(v);
+                    pl_freq_table *t = &out[n];
+                    t->id = id;
+                    t->n = 0;
+                    // Pairs of little-endian uint32: frequency, then voltage.
+                    for (CFIndex off = 0; off + 8 <= len && t->n < PL_CLK_MAX_STEPS; off += 8) {
+                        uint32_t f;
+                        memcpy(&f, b + off, 4);
+                        t->freq[t->n++] = f;
+                    }
+                    if (t->n > 0) n++;
+                }
+                CFRelease(v);
+            }
+        }
+        if (probe) CFRelease(probe);
+        IOObjectRelease(dev);
+    }
+    IOObjectRelease(it);
+    return n;
+}
+
+// -------------------------------------------------------------- thermal ---
+
+#define PL_MAX_SENSORS 512
+
+typedef struct { uint32_t key; uint32_t size; float last; } smc_key;
+static smc_key g_temps[PL_MAX_SENSORS];
+static int g_ntemps = -1; // -1 until the key list has been read
+static int g_temp_next = 0; // where the next round-robin refresh starts
+
+// Each SMC read costs about 100 µs, and a Mac has dozens of sensors that
+// change over seconds, not milliseconds: after a first full read, each
+// call refreshes this many sensors in turn and reuses the others' last
+// values.
+#define PL_SENSORS_PER_READ 8
+
+static int smc_read_raw(uint32_t key, uint32_t size, uint8_t *bytes) {
+    pl_smc_msg in, out;
+    memset(&in, 0, sizeof(in));
+    in.key = key;
+    in.info.size = size;
+    in.cmd = 5;
+    if (!smc_call(&in, &out)) return 0;
+    memcpy(bytes, out.bytes, size < 32 ? size : 32);
+    return 1;
+}
+
+static int smc_info(uint32_t key, uint32_t *size, uint32_t *type) {
+    pl_smc_msg in, out;
+    memset(&in, 0, sizeof(in));
+    in.key = key;
+    in.cmd = 9;
+    if (!smc_call(&in, &out)) return 0;
+    *size = out.info.size;
+    *type = out.info.type;
+    return 1;
+}
+
+// Lists every float temperature key ('T...') once: there are a few
+// thousand keys, too many to walk on every sample.
+static void smc_find_temps(void) {
+    g_ntemps = 0;
+    uint32_t size, type;
+    uint8_t b[32];
+    if (!smc_info(fourcc("#KEY"), &size, &type) || !smc_read_raw(fourcc("#KEY"), size, b)) return;
+    uint32_t nkeys = ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
+    for (uint32_t i = 0; i < nkeys && i < 10000 && g_ntemps < PL_MAX_SENSORS; i++) {
+        pl_smc_msg in, out;
+        memset(&in, 0, sizeof(in));
+        in.cmd = 8; // the key at an index
+        in.data32 = i;
+        if (!smc_call(&in, &out)) continue;
+        uint32_t key = out.key;
+        if ((key >> 24) != 'T') continue;
+        if (!smc_info(key, &size, &type) || type != fourcc("flt ") || size != 4) continue;
+        g_temps[g_ntemps].key = key;
+        g_temps[g_ntemps].size = size;
+        g_ntemps++;
+    }
+}
+
+static int has_prefix(const char *prefixes, uint32_t key) {
+    char a = (char)(key >> 24), b = (char)(key >> 16);
+    for (const char *p = prefixes; p[0] && p[1]; p += 2)
+        if (p[0] == a && p[1] == b) return 1;
+    return 0;
+}
+
+static void sensor_refresh(int i) {
+    uint8_t b[32];
+    float f = 0;
+    if (smc_read_raw(g_temps[i].key, 4, b)) memcpy(&f, b, sizeof(f));
+    g_temps[i].last = f;
+}
+
+int pl_sensors_read(const char *prefixes, pl_sensor *out, int max) {
+    if (g_smc_state == 0) smc_init();
+    if (g_smc_state != 1) return -1;
+    if (g_ntemps < 0) {
+        smc_find_temps();
+        // Keep only the families asked for, then read them all once.
+        int k = 0;
+        for (int i = 0; i < g_ntemps; i++)
+            if (has_prefix(prefixes, g_temps[i].key)) g_temps[k++] = g_temps[i];
+        g_ntemps = k;
+        for (int i = 0; i < g_ntemps; i++) sensor_refresh(i);
+    } else if (g_ntemps > 0) {
+        for (int r = 0; r < PL_SENSORS_PER_READ && r < g_ntemps; r++) {
+            sensor_refresh(g_temp_next);
+            g_temp_next = (g_temp_next + 1) % g_ntemps;
+        }
+    }
+    int n = 0;
+    for (int i = 0; i < g_ntemps && n < max; i++) {
+        float f = g_temps[i].last;
+        if (!(f > 0 && f < 150)) continue; // unpopulated sensors read 0 or garbage
+        uint32_t k = g_temps[i].key;
+        out[n].key[0] = (char)(k >> 24);
+        out[n].key[1] = (char)(k >> 16);
+        out[n].key[2] = (char)(k >> 8);
+        out[n].key[3] = (char)k;
+        out[n].key[4] = 0;
+        out[n].celsius = f;
+        n++;
+    }
+    return n;
+}
+
+// Fans: how many and their ranges are read once; each call then reads only
+// the current speeds (F<n>Ac), one SMC call each.
+static int g_nfans = -1;
+static pl_fan g_fans[10];
+
+int pl_fans_read(pl_fan *out, int max) {
+    if (g_smc_state == 0) smc_init();
+    if (g_smc_state != 1) return -1;
+    if (g_nfans < 0) {
+        uint32_t size, type;
+        uint8_t b[32];
+        int count = 0;
+        if (smc_info(fourcc("FNum"), &size, &type) && size == 1 && smc_read_raw(fourcc("FNum"), 1, b)) count = b[0];
+        g_nfans = count < 10 ? count : 10;
+        for (int i = 0; i < g_nfans; i++) {
+            char key[5];
+            g_fans[i].min_rpm = g_fans[i].max_rpm = 0;
+            snprintf(key, sizeof(key), "F%dMn", i);
+            smc_float(key, &g_fans[i].min_rpm);
+            snprintf(key, sizeof(key), "F%dMx", i);
+            smc_float(key, &g_fans[i].max_rpm);
+        }
+    }
+    int n = 0;
+    for (int i = 0; i < g_nfans && n < max; i++) {
+        char key[5];
+        uint8_t b[32];
+        float f;
+        snprintf(key, sizeof(key), "F%dAc", i);
+        if (!smc_read_raw(fourcc(key), 4, b)) continue;
+        memcpy(&f, b, sizeof(f));
+        if (!(f >= 0 && f < 100000)) continue;
+        out[n] = g_fans[i];
+        out[n].rpm = f;
+        n++;
+    }
+    return n;
+}
+
+static int g_tp_token = -1;
+
+int pl_thermal_pressure(void) {
+    if (g_tp_token == -1 && notify_register_check("com.apple.system.thermalpressurelevel", &g_tp_token) != NOTIFY_STATUS_OK) {
+        g_tp_token = -2;
+    }
+    if (g_tp_token < 0) return -1;
+    uint64_t state = 0;
+    if (notify_get_state(g_tp_token, &state) != NOTIFY_STATUS_OK) return -1;
+    return (int)state;
 }

@@ -30,6 +30,14 @@ var topics = []topic{
 		},
 	},
 	{
+		title:  "What's happening: how pulse reads the signs",
+		source: "pulse's own rules (internal/insight)",
+		body: []string{
+			"The card at the top of the Overview turns the numbers into sentences, using the checks a careful person would make: memory pressure and swapping, a busy CPU and who is using it, work stuck on the efficiency cores, clocks held down, heat and thermal pressure, nearly full disks, container limits and GPU load. Each sentence names the measurement it rests on. Press e to open the topic that explains it, and esc to come back.",
+			"A condition must hold in two of the last three samples before the card mentions it, so a one-second spike does not flash a warning, and one quiet sample does not make it vanish. Alerts (critical memory pressure, heavy thermal pressure, a disk 97% full) show at once. When nothing needs attention, the card says so and sums the machine up in one line.",
+		},
+	},
+	{
 		title:       "CPU utilisation: user, system, nice, idle",
 		source:      "host_processor_info(PROCESSOR_CPU_LOAD_INFO)",
 		linuxSource: "/proc/stat (the cpuN lines)",
@@ -53,6 +61,21 @@ var topics = []topic{
 		linuxBody: []string{
 			"Many modern chips mix core designs. Intel hybrid CPUs (12th gen and later) pair wide Performance cores with small Efficiency cores, and Linux exposes them as two separate PMUs, cpu_core and cpu_atom. ARM big.LITTLE and DynamIQ systems (phones, Raspberry Pi-class boards, Ampere/Graviton are homogeneous though) publish a relative cpu_capacity for each core, which pulse uses to group them into tiers.",
 			"The scheduler's Energy Aware Scheduling (ARM) and Intel Thread Director hints try to put light work on small cores and heavy work on big ones. If every core reports the same capacity, pulse shows a single CPU group.",
+		},
+	},
+	{
+		title:       "Clock speed: DVFS and performance states",
+		source:      "IOReport \"CPU Core Performance States\" · IORegistry pmgr voltage-states*-sram",
+		linuxSource: "/sys/devices/system/cpu/cpuN/cpufreq/stats/time_in_state · scaling_cur_freq",
+		body: []string{
+			"A core's clock is not fixed. The power manager moves each cluster up and down a ladder of performance states, each a pair of frequency and voltage, many times a second: dynamic voltage and frequency scaling, or DVFS. Faster steps need higher voltage, and power grows with frequency times voltage squared, so the top steps cost far more energy per instruction than the middle ones. That is why a chip sprints only when there is work waiting.",
+			"The hardware counts how long each core spends at every step. pulse reads those counters twice and averages the speed over the time the core was actually running, so an idle core reads 0 rather than dragging the average down. The Clocks card's bar shows the share of running time spent at each step, slowest on the left: crowded at the right, the cluster is sprinting; at the left, it is cruising through light work or being held back by heat or Low Power Mode.",
+			"On Apple Silicon each cluster has its own ladder, and the efficiency cores' tops out far lower than the performance cores'. pulse reads the ladders from the power manager's tables in the I/O Registry and the time at each step from IOReport, the private framework behind powermetrics; neither needs root.",
+		},
+		linuxBody: []string{
+			"A core's clock is not fixed. The cpufreq governor moves each CPU up and down a ladder of frequencies, each with a matching voltage, many times a second: dynamic voltage and frequency scaling, or DVFS. Faster steps need higher voltage, and power grows with frequency times voltage squared, so the top steps cost far more energy per instruction than the middle ones.",
+			"When the kernel is built with CONFIG_CPU_FREQ_STAT, each CPU's stats/time_in_state counts the time spent at every step, and pulse averages the speed over the interval and shows the share of time at each step, slowest on the left. Without it, pulse shows the current speed from scaling_cur_freq, a single moment rather than an average. time_in_state also counts idle time, at whichever step the CPU last ran.",
+			"Virtual machines rarely expose cpufreq at all (the host owns the real clocks), so pulse hides clock speeds there.",
 		},
 	},
 	{
@@ -234,6 +257,14 @@ var topics = []topic{
 		},
 	},
 	{
+		title:  "Disk space",
+		source: "statfs(2) on each mounted volume",
+		body: []string{
+			"Used and available space come from statfs for each mounted volume. They need not add up to the total: ext4 keeps 5% in reserve for root, and the APFS volumes of a Mac share one container, so several of them report the same free space.",
+			"When a disk fills, writes fail: logs stop, databases refuse to commit, and apps can lose work while saving. The What's happening card warns when a volume larger than 1 GiB is 90% full and alerts at 97%.",
+		},
+	},
+	{
 		title:       "Network counters",
 		source:      "sysctl(CTL_NET, PF_ROUTE, NET_RT_IFLIST2) → if_data64",
 		linuxSource: "/proc/net/dev · /sys/class/net/<if>/{flags,device}",
@@ -275,6 +306,21 @@ var topics = []topic{
 		},
 		linuxBody: []string{
 			"A GPU is busy when any of its engines has work queued; the driver samples that and publishes a percentage. The amdgpu driver exposes it as a plain file. Intel's i915 needs perf events and NVIDIA's driver needs its NVML library, so pulse shows GPU load for AMD GPUs only.",
+		},
+	},
+	{
+		title:       "Heat: temperatures, fans and thermal pressure",
+		source:      "SMC keys T* (temperatures), F0Ac/F0Mn/F0Mx (fan) · notify com.apple.system.thermalpressurelevel",
+		linuxSource: "/sys/class/hwmon · /sys/class/thermal · cpuN/thermal_throttle/core_throttle_count",
+		body: []string{
+			"A chip turns nearly all the power it draws into heat. Its temperature rises until the heat sink and fans carry heat away as fast as it arrives, so under sustained load a chip settles at a temperature set by its power and its cooling. The fan speeds up first; only when that is not enough does the system slow the chip down.",
+			"The System Management Controller reads dozens of sensors and drives the fans. Its keys follow a pattern: Tp and Te for the performance and efficiency cores, Tg for the GPU, TH for the SSD. Apple does not document them and they change between chips, so pulse groups sensors by these prefixes and leaves the rest out. The hottest sensor of a busy Apple Silicon chip often reads 90 to 105 °C, and that is by design.",
+			"What matters more is macOS's own verdict, thermal pressure: nominal, moderate, heavy, trapping or sleeping. Above nominal, the system lowers clock speeds and may keep cores occupied on purpose so apps cannot heat them further, which shows up as kernel_task using CPU. Apps read the same verdict through ProcessInfo.thermalState.",
+		},
+		linuxBody: []string{
+			"A chip turns nearly all the power it draws into heat. Its temperature rises until the heat sink and fans carry heat away as fast as it arrives, so under sustained load a chip settles at a temperature set by its power and its cooling. The fan speeds up first; only when that is not enough does the chip slow itself down.",
+			"Linux publishes sensors through hwmon drivers (coretemp and k10temp for Intel and AMD CPUs, amdgpu, nvme and others) and, on many ARM boards, thermal zones instead. pulse groups them by driver. Laptops and desktops report fans through hwmon too; servers often hide both behind their management controller.",
+			"There is no single pressure verdict on Linux. Intel CPUs count every time a core slowed down for heat in thermal_throttle/core_throttle_count, and pulse shows the rate: any steady rate above zero means the cooling cannot keep up.",
 		},
 	},
 	{

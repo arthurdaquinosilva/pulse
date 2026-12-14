@@ -182,6 +182,48 @@ func checks(info metrics.SystemInfo, snap *metrics.Snapshot, explain func(string
 		add("GPU", OK, fmt.Sprintf("%s, %.0f%% busy", g.Name, g.Util*100), "")
 	}
 
+	// Clocks
+	if c := snap.Clocks; c == nil {
+		why, fix := explain("clocks")
+		add("Clock speeds", Unavailable, or(why, "no clock speed readings"), fix)
+	} else {
+		var parts []string
+		steps := false
+		for _, cl := range c.Clusters {
+			if cl.MaxMHz > 0 {
+				parts = append(parts, fmt.Sprintf("%s up to %.0f MHz", cl.Name, cl.MaxMHz))
+			}
+			steps = steps || len(cl.Steps) > 0
+		}
+		detail := strings.Join(parts, ", ")
+		if detail == "" {
+			detail = "current speeds only"
+		}
+		if why, fix := explain("clock-steps"); !steps && why != "" {
+			add("Clock speeds", Partial, detail+"; "+why, fix)
+		} else {
+			add("Clock speeds", OK, detail, "")
+		}
+	}
+
+	// Heat
+	if t := snap.Thermal; t == nil {
+		why, fix := explain("thermal")
+		add("Heat", Unavailable, or(why, "no temperature, fan or thermal pressure readings"), fix)
+	} else {
+		var parts []string
+		if t.Pressure != "" {
+			parts = append(parts, "pressure "+t.Pressure)
+		}
+		for _, g := range t.Groups {
+			parts = append(parts, fmt.Sprintf("%s %.0f °C (%s)", g.Name, g.Max, plural(g.Sensors, "sensor")))
+		}
+		if len(t.Fans) > 0 {
+			parts = append(parts, plural(len(t.Fans), "fan"))
+		}
+		add("Heat", OK, strings.Join(parts, ", "), "")
+	}
+
 	// Containers
 	if linux {
 		if l := snap.Limits; l == nil {

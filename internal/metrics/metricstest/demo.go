@@ -24,7 +24,9 @@ type Demo struct {
 	net   metrics.NetIfRaw
 	disk  metrics.DiskRaw
 
-	energy [4]uint64 // CPU, GPU, ANE, DRAM, nJ
+	energy [4]uint64  // CPU, GPU, ANE, DRAM, nJ
+	busy   []float64  // each core's load in the latest step
+	clk    [][]uint64 // cumulative residency per core and step
 }
 
 type demoProc struct {
@@ -66,6 +68,8 @@ func NewDemo() *Demo {
 		BootTime:   start.Add(-(3*24 + 7) * time.Hour),
 	}
 	d.ticks = make([]metrics.CPUTicks, 14)
+	d.busy = make([]float64, 14)
+	d.clk = make([][]uint64, 14)
 	d.procs = demoProcesses(start)
 	d.vm = metrics.VMStats{PageSize: 16384, Total: 24 << 30, SwapTotal: 2 << 30, SwapUsed: 380 << 20,
 		PressureAvailable: 61, PressureState: 1}
@@ -103,6 +107,7 @@ func (d *Demo) CPUTicks() ([]metrics.CPUTicks, error) {
 			}
 		}
 		busy = clamp(busy, 0.01, 0.99)
+		d.busy[i] = busy
 		const n = 1000.0
 		d.ticks[i].User += uint64(n * busy * 0.74)
 		d.ticks[i].System += uint64(n * busy * 0.26)
@@ -233,6 +238,70 @@ func (d *Demo) Power() (metrics.PowerRaw, bool) {
 func (d *Demo) GPU() (metrics.GPURaw, bool) {
 	t := d.t()
 	return metrics.GPURaw{Name: "Apple M4 Pro", Util: clamp(0.18+0.1*wave(t, 47, 1)+0.45*burst(t, 61, 2), 0, 1), MemUsed: 2100 << 20}, true
+}
+
+// The demo chip's frequency ladders, MHz (invented, M4-like).
+var (
+	demoEffSteps  = []float64{1020, 1260, 1452, 1668, 1860, 2016, 2196, 2400, 2592}
+	demoPerfSteps = []float64{1260, 1704, 2112, 2496, 2808, 3108, 3384, 3636, 3864, 4056, 4248, 4416, 4512}
+)
+
+// Clocks implements metrics.ClocksReader: each core climbs its ladder with
+// its load, spending most of its running time at one step and some at the
+// next.
+func (d *Demo) Clocks() (metrics.ClocksRaw, bool) {
+	out := metrics.ClocksRaw{CPUs: make([]metrics.CPUClockRaw, len(d.busy))}
+	for i, busy := range d.busy {
+		steps := demoPerfSteps
+		if i < 4 {
+			steps = demoEffSteps
+		}
+		if d.clk[i] == nil {
+			d.clk[i] = make([]uint64, len(steps))
+		}
+		top := float64(len(steps) - 1)
+		pos := clamp(0.15+busy*1.1, 0, 1) * top
+		k := int(pos)
+		run := uint64(1000 * busy)
+		frac := pos - float64(k)
+		d.clk[i][k] += uint64(float64(run) * (1 - frac))
+		if k+1 < len(steps) {
+			d.clk[i][k+1] += uint64(float64(run) * frac)
+		}
+		out.CPUs[i] = metrics.CPUClockRaw{StepsMHz: steps, Ticks: append([]uint64(nil), d.clk[i]...), MaxMHz: steps[len(steps)-1]}
+	}
+	return out, true
+}
+
+// Thermal implements metrics.ThermalReader like a MacBook Pro: core
+// temperatures follow the build, the GPU its bursts, two fans spin up.
+func (d *Demo) Thermal() (metrics.ThermalRaw, bool) {
+	t := d.t()
+	build := 0.5 + 0.5*math.Max(0, wave(t, 140, -0.6))
+	cpu := 52 + 34*build + 4*burst(t, 19, 0.3)
+	gpu := 44 + 6*wave(t, 47, 1) + 9*burst(t, 61, 2)
+	var sensors []metrics.Sensor
+	for k, name := range []string{"Tp01", "Tp05", "Tp09", "Tp0D", "Tp0H", "Tp0L"} {
+		sensors = append(sensors, metrics.Sensor{Name: name, Group: metrics.GroupCPU, Celsius: cpu - float64(k)*1.7})
+	}
+	for k, name := range []string{"Te05", "Te0L"} {
+		sensors = append(sensors, metrics.Sensor{Name: name, Group: metrics.GroupCPU, Celsius: cpu - 14 - float64(k)})
+	}
+	for k, name := range []string{"Tg0f", "Tg0j"} {
+		sensors = append(sensors, metrics.Sensor{Name: name, Group: metrics.GroupGPU, Celsius: gpu - float64(k)})
+	}
+	sensors = append(sensors,
+		metrics.Sensor{Name: "TH0x", Group: metrics.GroupSSD, Celsius: 38 + 3*build},
+		metrics.Sensor{Name: "TB0T", Group: metrics.GroupBattery, Celsius: 31 + 2*build})
+	rpm := 1200 + 3100*math.Max(0, build-0.55)/0.45
+	return metrics.ThermalRaw{
+		Pressure: metrics.PressureNominal,
+		Sensors:  sensors,
+		Fans: []metrics.Fan{
+			{Name: "Fan", RPM: rpm, MinRPM: 1200, MaxRPM: 5800},
+			{Name: "Fan 2", RPM: rpm * 1.04, MinRPM: 1200, MaxRPM: 6000},
+		},
+	}, true
 }
 
 func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }

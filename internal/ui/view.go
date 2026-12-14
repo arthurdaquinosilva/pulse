@@ -142,10 +142,12 @@ func (m Model) viewFooter() string {
 		hints = []string{chrome.Hint("esc", "close")}
 	case m.detailPID != 0:
 		hints = []string{chrome.Hint("esc", "back"), chrome.Hint("x", "terminate"), chrome.Hint("X", "kill"), chrome.Hint("space", "pause")}
+	case m.tab == tabLearn && m.learnBack >= 0:
+		hints = []string{chrome.Hint("esc", "back to "+tabNames[m.learnBack]), chrome.Hint("↑↓", "scroll"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.tab == tabLearn:
 		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("tab", "next view"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.tab == tabSystem || m.tab == tabNetwork:
-		hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
+		hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("e", "explain"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.replay:
 		hints = []string{chrome.Hint("space", "pause"), chrome.Hint("+/-", "speed"), chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"),
 			chrome.Hint("/", "filter"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
@@ -171,6 +173,7 @@ func (m Model) viewFooter() string {
 // ovLayout holds the computed geometry of the Overview tab. It is used both
 // for rendering and for mouse hit-testing, so the two always agree.
 type ovLayout struct {
+	insH         int // the What's happening card, 0 when hidden
 	stacked      bool
 	cpuW, memW   int
 	cpuH, memH   int
@@ -192,7 +195,11 @@ func (m Model) clusterGutter() int {
 	for _, c := range m.info.Clusters {
 		n = max(n, layout.Width(c.Name))
 	}
-	return n + 2 + 4 + 3 // name, gap, "100%", gap
+	n += 2 + 4 + 3 // name, gap, "100%", gap
+	if m.hasClocks() {
+		n += clockW + 3
+	}
+	return n
 }
 
 // coresPerRow is how many core cells fit beside the cluster gutter.
@@ -220,6 +227,9 @@ const (
 
 func (m Model) overviewLayout(w, bodyH int) ovLayout {
 	l := ovLayout{stacked: w < 110}
+	if l.insH = m.insightCardH(w, bodyH); l.insH > 0 {
+		bodyH -= l.insH + layout.GapY
+	}
 	if l.stacked {
 		l.cpuW, l.memW = w, w
 	} else {
@@ -294,11 +304,19 @@ func (m Model) tableGeometry() (top, rows int) {
 	}
 	if isResourceTab(m.tab) {
 		topH, tableH := m.resourceLayout(m.w-2, bodyH)
+		if m.tab == tabEnergy {
+			if mid := m.energyMidH(bodyH); mid > 0 {
+				topH += mid + layout.GapY
+			}
+		}
 		head := tableHead(false)
 		return chrome.Top + topH + layout.GapY + 2 + head, max(0, widget.CardBody(tableH)-head)
 	}
 	l := m.overviewLayout(m.w-2, bodyH)
 	cardTop := chrome.Top + l.topH + layout.GapY
+	if l.insH > 0 {
+		cardTop += l.insH + layout.GapY
+	}
 	if l.ioH > 0 {
 		cardTop += l.ioH + layout.GapY
 	}

@@ -31,6 +31,17 @@ var (
 // resourceLayout splits the body of a resource tab into the cards on top
 // and the process table below.
 func (m Model) resourceLayout(w, bodyH int) (topH, tableH int) {
+	topH, tableH = m.resourceLayoutBase(bodyH)
+	if m.tab == tabEnergy && tableH > 0 {
+		if mid := m.energyMidH(bodyH); mid > 0 {
+			tableH -= mid + layout.GapY
+		}
+	}
+	return topH, tableH
+}
+
+// resourceLayoutBase is the split without the Energy tab's second row.
+func (m Model) resourceLayoutBase(bodyH int) (topH, tableH int) {
 	topH = max(widget.CardChrome+4, min(18, bodyH*45/100))
 	tableH = bodyH - topH - layout.GapY
 	if tableH < widget.CardChrome+3 {
@@ -205,6 +216,9 @@ func (m Model) viewEnergy(w, h int) string {
 			func(w int) string { return m.noEnergyCard(w, topH) })
 	default:
 		top = m.noEnergyCard(w, topH)
+	}
+	if mid := m.energyMidH(h); mid > 0 {
+		top = layout.Stack(top, m.energyMid(w, mid))
 	}
 	title := "Processes by power"
 	if !m.info.Caps.ProcEnergy {

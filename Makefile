@@ -84,11 +84,11 @@ dist: ## Release binaries: static Linux amd64/arm64 + native macOS
 test-linux: ## Full suite + live frames on a Linux kernel, then cgroup limits in a capped container (Docker)
 	go mod download
 	docker run --rm -v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \
-		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache golang:1.26-bookworm \
+		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache -e GOWORK=off golang:1.26-bookworm \
 		sh -c 'go vet ./... && go test -race ./... && PULSE_REAL=1 go test ./internal/ui -run TestRealFrames -count=1'
 	docker run --rm --memory 512m --cpus 1.5 --cpuset-cpus 0 -e PULSE_EXPECT_LIMITS=mem=536870912,cpu=1.5,cpus=1 \
 		-v "$(CURDIR)":/src -v "$$(go env GOMODCACHE)":/go/pkg/mod:ro -w /src \
-		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache golang:1.26-bookworm \
+		-e GOFLAGS=-buildvcs=false -e GOPROXY=off -e GOCACHE=/tmp/gocache -e GOWORK=off golang:1.26-bookworm \
 		go test ./internal/linux -run TestLiveLimits -count=1 -v
 
 install: build ## Install the binary and man page under $(PREFIX)

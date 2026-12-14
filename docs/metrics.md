@@ -72,6 +72,28 @@ Physical devices only, so traffic through bridges, veths, partitions or RAID is 
 | `pulse_gpu_busy_ratio` | gauge | `gpu` | Share of time the GPU had work |
 | `pulse_gpu_memory_used_bytes` | gauge | `gpu` | Memory the GPU driver has in use |
 
+## Clock speeds (optional)
+
+From IOReport and the power manager's frequency tables on macOS, cpufreq on Linux. Speeds are averaged over the time
+each core was running; an idle core reads 0.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `pulse_cpu_cluster_frequency_mhz` | gauge | `cluster` | Average speed of the cluster's cores, weighted by how long each ran |
+| `pulse_cpu_cluster_max_frequency_mhz` | gauge | `cluster` | The cluster's fastest step |
+| `pulse_cpu_frequency_mhz` | gauge | `cpu` | Average speed of one logical CPU while running |
+
+## Heat (optional)
+
+From the SMC and the thermal pressure notification on macOS, hwmon, thermal zones and `thermal_throttle` on Linux.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `pulse_temperature_celsius` | gauge | `group`: CPU, GPU, SSD, Battery, Board | The hottest sensor in the group |
+| `pulse_fan_speed_rpm` | gauge | `fan` | Fan speed |
+| `pulse_thermal_pressure` | gauge | `level`: nominal, moderate, heavy, trapping, sleeping | 1 for the operating system's current level, 0 for the others (macOS) |
+| `pulse_thermal_throttles_ps` | gauge | | Thermal throttling events per second, summed over CPUs (Linux) |
+
 ## Container limits (optional, Linux)
 
 Exported when pulse runs inside a cgroup with limits, describing that cgroup: run `pulse serve` inside the container

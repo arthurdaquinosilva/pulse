@@ -231,7 +231,8 @@ type GPURaw struct {
 
 // Explainer is implemented by Sources that can say why an optional metric
 // is missing or incomplete on this machine, for `pulse doctor` and the
-// debug log. Topics: "power", "power-domains", "gpu", "pressure", "limits",
+// debug log. Topics: "power", "power-domains", "gpu", "clocks",
+// "clock-steps", "thermal", "pressure", "limits",
 // "restricted". It returns empty strings when it has nothing to add; fix,
 // when set, is something the user can do about it.
 type Explainer interface {

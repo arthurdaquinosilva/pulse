@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arthurdaquinosilva/pulse/internal/insight"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/charmbracelet/x/ansi"
@@ -45,5 +46,18 @@ func TestMonoHasNoColour(t *testing.T) {
 		if !strings.Contains(mem, g) {
 			t.Errorf("memory breakdown lacks the %q widget.Segment glyph", g)
 		}
+	}
+	// The demo has clocks, heat and insights: those views too stay
+	// colourless, and an insight's level shows in its glyph.
+	demo, _ := demoModel(t, 120, 40, 60)
+	for _, k := range []string{"1", "6"} {
+		frametest.NoColour(t, "demo "+k, press(demo, k).View())
+	}
+	// Calm and Info share a dot; a warning and an alert each have their own.
+	info, _ := levelMark(insight.Info)
+	warn, _ := levelMark(insight.Warn)
+	alert, _ := levelMark(insight.Alert)
+	if warn == info || alert == info || warn == alert {
+		t.Errorf("insight glyphs do not tell levels apart: info %q warn %q alert %q", info, warn, alert)
 	}
 }

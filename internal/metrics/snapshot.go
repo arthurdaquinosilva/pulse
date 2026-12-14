@@ -27,6 +27,10 @@ type Snapshot struct {
 	Limits *LimitsSnapshot `json:"limits,omitempty"`
 	Power  *PowerSnapshot  `json:"power,omitempty"`
 	GPU    *GPUSnapshot    `json:"gpu,omitempty"`
+	// Clocks is each CPU's average speed; Thermal is temperatures, fans
+	// and thermal pressure.
+	Clocks  *ClocksSnapshot  `json:"clocks,omitempty"`
+	Thermal *ThermalSnapshot `json:"thermal,omitempty"`
 
 	Processes []Process   `json:"processes"`
 	Tasks     TaskSummary `json:"tasks"`

@@ -19,6 +19,10 @@ func (s *Source) Explain(topic string) (why, fix string) {
 		return "IOReport publishes no CPU or Neural Engine energy on this Mac", ""
 	case "gpu":
 		return "no IOAccelerator publishes PerformanceStatistics", ""
+	case "clocks":
+		return "IOReport has no CPU Core Performance States, or no frequency table matched them (voltage-states*-sram in the power manager)", ""
+	case "thermal":
+		return "neither the SMC nor the thermal pressure notification answered", ""
 	}
 	return "", ""
 }

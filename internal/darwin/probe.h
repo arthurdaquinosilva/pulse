@@ -197,4 +197,54 @@ typedef struct {
 // Returns 0 on success, -1 when no GPU statistics are published.
 int pl_gpu_read(pl_gpu *out);
 
+// ---------------------------------------------------------------- clocks
+// Per-core time in each performance state, from IOReport's "CPU Stats" /
+// "CPU Core Performance States" channels, accumulated since the first call.
+
+#define PL_CLK_MAX_STEPS 40
+
+typedef struct {
+    char     kind;                       // the core's cluster letter: 'E', 'P', 'M', ...
+    int32_t  nsteps;
+    uint64_t ticks[PL_CLK_MAX_STEPS];    // cumulative ticks at each step, slowest first
+} pl_clock_core;
+
+// Fills out with up to max cores in IOReport's order (logical CPU order).
+// Returns the number of cores, or -1 when IOReport has no such channels.
+int pl_clocks_read(pl_clock_core *out, int max);
+
+// A frequency table from the power manager's voltage-states*-sram
+// properties, as published (units differ between chips: Hz or kHz).
+typedef struct {
+    int32_t  id;                         // N in "voltage-statesN-sram"
+    int32_t  n;
+    uint32_t freq[PL_CLK_MAX_STEPS];
+} pl_freq_table;
+
+int pl_freq_tables(pl_freq_table *out, int max);
+
+// --------------------------------------------------------------- thermal
+// Temperatures and fans from the SMC, and the system's thermal pressure.
+
+typedef struct {
+    char   key[5];
+    double celsius;
+} pl_sensor;
+
+typedef struct {
+    double rpm, min_rpm, max_rpm;
+} pl_fan;
+
+// Reads the SMC temperature keys whose names start with one of prefixes
+// (a string of two-letter prefixes, e.g. "TpTeTg"; fixed by the first
+// call). The first call finds and reads them all; later calls refresh a
+// few in turn and return the rest as last read. Returns the number of
+// sensors, or -1 without access to the SMC.
+int pl_sensors_read(const char *prefixes, pl_sensor *out, int max);
+int pl_fans_read(pl_fan *out, int max);
+
+// The OSThermalPressureLevel published as com.apple.system.thermalpressurelevel:
+// 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping; -1 if unavailable.
+int pl_thermal_pressure(void);
+
 #endif

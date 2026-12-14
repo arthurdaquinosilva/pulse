@@ -23,6 +23,7 @@ var helpGroups = []bindingGroup{
 		{"1 2 3 4", "Overview · Processes · System · Learn", ""},
 		{"5 6 7 8", "Memory · Energy · Disk · Network", ""},
 		{"tab ←/→", "next / previous view", ""},
+		{"e", "explain what is on screen (opens Learn; esc returns)", ""},
 		{"space", "pause / resume sampling", ""},
 		{"+ / -", "slower / faster refresh (replay: speed)", ""},
 		{"? h", "toggle this help", ""},

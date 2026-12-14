@@ -138,6 +138,18 @@ func (d *debugFeed) describe(s *metrics.Snapshot) {
 	}
 	present("power", s.Power != nil, "power", "domains", doms)
 	present("gpu", s.GPU != nil, "gpu")
+	var clusters []string
+	if s.Clocks != nil {
+		for _, c := range s.Clocks.Clusters {
+			clusters = append(clusters, fmt.Sprintf("%s %d steps, max %.0f MHz", c.Name, len(c.Steps), c.MaxMHz))
+		}
+	}
+	present("clock speeds", s.Clocks != nil, "clocks", "clusters", clusters)
+	var heat []any
+	if t := s.Thermal; t != nil {
+		heat = []any{"pressure", t.Pressure, "sensors", len(t.Sensors), "fans", len(t.Fans)}
+	}
+	present("thermal", s.Thermal != nil, "thermal", heat...)
 	if d.Info().OS == "linux" {
 		present("container limits", s.Limits != nil, "limits")
 	}

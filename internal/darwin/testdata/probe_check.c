@@ -115,7 +115,39 @@ static void round_trip(int verbose) {
     CHECK(gr == 0 || gr == -1, "pl_gpu_read returned %d", gr);
     if (gr == 0) CHECK(g.util >= 0 && g.util <= 100, "GPU utilisation %d%%", g.util);
 
+    // Clocks: residency per core, a frequency table per cluster type.
+    static pl_clock_core cores[256];
+    int nc = pl_clocks_read(cores, 256);
+    CHECK(nc == -1 || (nc > 0 && nc <= 256), "pl_clocks_read returned %d", nc);
+    for (int i = 0; i < nc; i++)
+        CHECK(cores[i].nsteps >= 0 && cores[i].nsteps <= PL_CLK_MAX_STEPS, "core %d: %d steps", i, cores[i].nsteps);
+    pl_clock_core onecore[1];
+    CHECK(nc == -1 || pl_clocks_read(onecore, 1) == 1, "short clock buffer");
+    pl_freq_table tables[64];
+    int ntab = pl_freq_tables(tables, 64);
+    CHECK(ntab >= -1 && ntab <= 64, "pl_freq_tables returned %d", ntab);
+    for (int i = 0; i < ntab; i++) CHECK(tables[i].n > 0 && tables[i].n <= PL_CLK_MAX_STEPS, "table %d: %d entries", i, tables[i].n);
+
+    // Heat: sensors (a small buffer must be respected), fans, pressure.
+    pl_sensor sensors[512];
+    int ns = pl_sensors_read("TpTeTCTcTgTGTHTB", sensors, 512);
+    CHECK(ns >= -1 && ns <= 512, "pl_sensors_read returned %d", ns);
+    for (int i = 0; i < ns; i++) {
+        CHECK(sensors[i].key[4] == 0, "sensor key not terminated");
+        CHECK(sensors[i].celsius > 0 && sensors[i].celsius < 150, "sensor %s at %.1f", sensors[i].key, sensors[i].celsius);
+    }
+    pl_sensor twosensors[2];
+    int ns2 = pl_sensors_read("TpTeTCTcTgTGTHTB", twosensors, 2);
+    CHECK(ns2 <= 2, "short sensor buffer: %d", ns2);
+    pl_fan fans[10];
+    int nf = pl_fans_read(fans, 10);
+    CHECK(nf >= -1 && nf <= 10, "pl_fans_read returned %d", nf);
+    for (int i = 0; i < nf; i++) CHECK(fans[i].rpm >= 0, "fan %d at %.0f rpm", i, fans[i].rpm);
+    int tp = pl_thermal_pressure();
+    CHECK(tp >= -1 && tp <= 4, "thermal pressure %d", tp);
+
     if (verbose) {
+        printf("clocks: %d cores, %d frequency tables; heat: %d sensors, %d fans, pressure %d\n", nc, ntab, ns, nf, tp);
         printf("probe: %d CPUs, %d cluster types, %d processes, %d interfaces, page %llu B\n",
                ncpu, nt, np, ni, (unsigned long long)vm.page_size);
         if (pr == 0)

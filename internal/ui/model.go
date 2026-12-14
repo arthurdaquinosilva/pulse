@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/pulse/internal/insight"
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
@@ -136,6 +137,13 @@ type Model struct {
 	powerHist *widget.Ring // hardware power if measured, else summed per-process power, watts
 	energyJ   float64      // energy used since pulse started, same source as powerHist
 	procWatts float64      // per-process power summed, this interval
+	tempHist  *widget.Ring // hottest CPU sensor, °C
+
+	diag     *insight.Diagnoser
+	insights []insight.Insight // what the "What's happening" card says
+	// learnBack is the tab e was pressed on, so esc in Learn returns to
+	// it; -1 when Learn was opened directly.
+	learnBack tab
 }
 
 // New builds the model. A live sampler must already be primed.
@@ -171,6 +179,9 @@ func New(s Feed, opts Options) Model {
 		pressHist:  widget.NewRing(historyLen),
 		swapHist:   widget.NewRing(historyLen),
 		powerHist:  widget.NewRing(historyLen),
+		tempHist:   widget.NewRing(historyLen),
+		diag:       insight.NewDiagnoser(info),
+		learnBack:  -1,
 	}
 	for range info.Clusters {
 		m.clusterHist = append(m.clusterHist, widget.NewRing(historyLen))
@@ -298,6 +309,12 @@ func (m *Model) apply(s *metrics.Snapshot) {
 	}
 	m.powerHist.Push(watts)
 	m.energyJ += watts * s.Interval.Seconds()
+	if t := s.Thermal; t != nil {
+		if g, ok := t.Group(metrics.GroupCPU); ok {
+			m.tempHist.Push(g.Max)
+		}
+	}
+	m.insights = m.diag.Update(s)
 	for i, l := range s.CPU.Clusters {
 		if i < len(m.clusterHist) {
 			m.clusterHist[i].Push(l.Busy())
@@ -352,6 +369,7 @@ func (m *Model) resizeLearn() {
 }
 
 func (m *Model) switchTab(t tab) {
+	m.learnBack = -1
 	m.tab = (t + numTabs) % numTabs
 	m.showHelp = false
 	m.detailPID = 0
@@ -484,10 +502,17 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "-", "_":
 		m.changeInterval(-1)
 		return m, nil
+	case "e":
+		if !m.showHelp && m.tab != tabLearn {
+			m.explain()
+			return m, nil
+		}
 	case "esc":
 		switch {
 		case m.showHelp:
 			m.showHelp = false
+		case m.tab == tabLearn && m.learnBack >= 0:
+			m.switchTab(m.learnBack)
 		case m.detailPID != 0:
 			m.detailPID = 0
 		case m.table.filter != "":

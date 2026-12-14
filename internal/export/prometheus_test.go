@@ -17,6 +17,9 @@ func snapshot(t *testing.T) (metrics.SystemInfo, *metrics.Snapshot) {
 	t.Helper()
 	f := metricstest.NewContainer()
 	f.PowerDomains, f.GPUName = []string{"Package", "DRAM"}, `GPU "0"`
+	f.StepsMHz = []float64{800, 3600}
+	f.Sensors, f.ThermalPressure = []metrics.Sensor{{Name: "Package id 0", Group: metrics.GroupCPU, Celsius: 61}}, metrics.PressureNominal
+	f.Throttles = true
 	now := time.Unix(1_700_000_000, 0)
 	s, err := metrics.NewSamplerWithClock(f, func() time.Time { now = now.Add(time.Second); return now })
 	if err != nil {

@@ -28,6 +28,7 @@ pulse --json --stream -i 2s | jq -c '{t: .snapshot.time, cpu: (1 - .snapshot.cpu
 | `_ratio` | a fraction from 0 to 1 |
 | `_percent` | 0 to 100 (for process CPU, 100 means one whole core, so values above 100 are normal) |
 | `_watts`, `_cores` | watts; CPU cores' worth of time |
+| `_mhz`, `_celsius`, `_rpm` | megahertz; degrees Celsius; revolutions per minute |
 | `_time` | an RFC 3339 timestamp |
 
 Fields without a suffix are counts, names or flags. Rates and ratios cover the interval since the previous
@@ -89,6 +90,8 @@ snapshot; `_total` values are cumulative since boot (or since the process starte
 | `snapshot.limits` | object, optional | Container limits: see below |
 | `snapshot.power` | object, optional | Measured hardware power: see below |
 | `snapshot.gpu` | object, optional | See below |
+| `snapshot.clocks` | object, optional | CPU clock speeds: see below |
+| `snapshot.thermal` | object, optional | Temperatures, fans and thermal pressure: see below |
 | `snapshot.tasks` | object | Counts: see below |
 
 ### `snapshot.cpu`
@@ -210,6 +213,53 @@ Whole physical disks only: partitions, device-mapper, RAID and loop devices are 
 | `snapshot.gpu.utilization_ratio` | number | Share of time the GPU had work queued |
 | `snapshot.gpu.memory_used_bytes` | int | Memory the GPU driver has in use |
 
+
+### `snapshot.clocks`
+
+How fast each CPU ran over the interval. On macOS this comes from IOReport's per-core performance-state residency
+and the chip's frequency tables; on Linux from cpufreq (`stats/time_in_state` when the kernel has it, otherwise the
+current speed, `scaling_cur_freq`). Speeds are averaged over the time each core was running: a core that was idle
+for the whole interval reads 0.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `snapshot.clocks.cpus` | array | One per logical CPU |
+| `snapshot.clocks.cpus.frequency_mhz` | number | Average speed while running, MHz |
+| `snapshot.clocks.cpus.max_frequency_mhz` | number | The fastest it can run, MHz; 0 if unknown |
+| `snapshot.clocks.clusters` | array | One per entry in `system.clusters` |
+| `snapshot.clocks.clusters.name` | string | The cluster's name |
+| `snapshot.clocks.clusters.frequency_mhz` | number | Average speed of its cores, weighted by how long each ran |
+| `snapshot.clocks.clusters.max_frequency_mhz` | number | Its fastest step |
+| `snapshot.clocks.clusters.min_frequency_mhz` | number | Its slowest step; 0 if unknown |
+| `snapshot.clocks.clusters.steps` | array, optional | Each speed step, slowest first; absent without residency counters |
+| `snapshot.clocks.clusters.steps.frequency_mhz` | number | The step's speed |
+| `snapshot.clocks.clusters.steps.share_ratio` | number | Share of the cluster's running time spent at this step |
+
+### `snapshot.thermal`
+
+Temperatures and fans as the hardware reports them, and the operating system's own verdict. On macOS, sensors come
+from the SMC (readable without root) and pressure from the system's thermal notification; on Linux from hwmon and
+thermal zones, and throttling from the CPUs' `thermal_throttle` counters. Sensor names are the hardware's own and
+differ between machines; `group` puts them in comparable buckets.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `snapshot.thermal.pressure` | string, optional | `nominal`, `moderate`, `heavy`, `trapping` or `sleeping` (macOS) |
+| `snapshot.thermal.throttles_ps` | number, optional | Thermal throttling events per second (Linux) |
+| `snapshot.thermal.groups` | array | Sensors summarised by group, CPU first |
+| `snapshot.thermal.groups.name` | string | `CPU`, `GPU`, `SSD`, `Battery` or `Board` |
+| `snapshot.thermal.groups.max_celsius` | number | The hottest sensor in the group |
+| `snapshot.thermal.groups.mean_celsius` | number | The average of its sensors |
+| `snapshot.thermal.groups.sensors` | int | How many sensors it has |
+| `snapshot.thermal.sensors` | array | Every sensor |
+| `snapshot.thermal.sensors.name` | string | The hardware's label, e.g. `Tp05` or `Package id 0` |
+| `snapshot.thermal.sensors.group` | string | Its group |
+| `snapshot.thermal.sensors.temperature_celsius` | number | |
+| `snapshot.thermal.fans` | array | Every fan |
+| `snapshot.thermal.fans.name` | string | |
+| `snapshot.thermal.fans.speed_rpm` | number | Current speed |
+| `snapshot.thermal.fans.min_speed_rpm` | number | Slowest speed it runs at; 0 if unknown |
+| `snapshot.thermal.fans.max_speed_rpm` | number | Fastest; 0 if unknown |
 ### `snapshot.processes`
 
 | Field | Type | Meaning |

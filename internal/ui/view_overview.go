@@ -32,6 +32,9 @@ func (m Model) viewOverview(w, h int) string {
 		top = layout.Row(cpu, m.memPanel(l.memW, l.memH))
 	}
 	parts := []string{top}
+	if l.insH > 0 {
+		parts = append([]string{m.insightCard(w, l.insH)}, parts...)
+	}
 	if l.ioH > 0 {
 		ws := layout.Split(w, 0.5, 0.5)
 		parts = append(parts, layout.Row(m.netPanel(ws[0], l.ioH, l.ioGraph), m.diskPanel(ws[1], l.ioH, l.ioGraph)))
@@ -78,7 +81,11 @@ func (m Model) cpuPanel(l ovLayout, w, h int) string {
 	body = append(body, "")
 
 	gutter := m.clusterGutter()
+	clocks := m.hasClocks() && len(m.snap.Clocks.Clusters) == len(m.info.Clusters)
 	nameW := gutter - 9
+	if m.hasClocks() {
+		nameW -= clockW + 3
+	}
 	per := m.coresPerRow(w)
 	for ci, c := range m.info.Clusters {
 		avg := 0.0
@@ -93,6 +100,11 @@ func (m Model) cpuPanel(l ovLayout, w, h int) string {
 			if r == 0 {
 				line.WriteString(style.FG(clusterColor(ci)).Render(layout.Fit(c.Name, nameW)) + "  " +
 					style.S.Subtle.Render(layout.FitLeft(format.Percent(avg*100), 4)) + "   ")
+				if clocks {
+					line.WriteString(m.clusterClock(ci) + "   ")
+				} else if m.hasClocks() {
+					line.WriteString(strings.Repeat(" ", clockW+3))
+				}
 			} else {
 				line.WriteString(strings.Repeat(" ", gutter))
 			}
