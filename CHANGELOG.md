@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 - **What's happening.** The Overview opens with a few sentences on what the machine is doing and whether anything
   needs attention: memory pressure and swapping (with the largest process), a busy CPU and who is using it, work
@@ -26,7 +28,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
   decides what to say.
 
 ### Changed
-- tuikit v0.3.1: Learn pages wrap every part at any width.
+- The UI is built on [tuikit](https://github.com/arthurdaquinosilva/tuikit), the kit shared with pulse's sibling
+  tools; the screens look the same. Two layout fixes came with it: a card narrower than its title no longer draws
+  its top border one cell too wide, and a status message makes the footer drop its least important hints first
+  instead of cutting off "q quit".
 - `make test-linux` ignores a local `go.work`.
 
 ## [0.4.0] - 2026-12-11
@@ -102,7 +107,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.0...v0.3.1
