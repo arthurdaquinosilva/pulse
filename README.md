@@ -21,6 +21,8 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 
 ## Highlights
 
+- **It tells you what's happening.** The Overview opens with a few plain sentences: memory pressure and who causes it, a busy CPU and which process (naming system processes like *a virtual machine* or *Spotlight indexing*), work stuck on the efficiency cores, clocks held down, heat, nearly full disks, container limits. Press `e` on anything to open the Learn topic behind it.
+- **Clock speeds and heat.** Each cluster's real clock, averaged over the time its cores were running, and a histogram of time at each speed step (DVFS). Temperatures by part, fans and the OS's thermal-pressure verdict. From IOReport and the SMC on macOS without root, cpufreq and hwmon on Linux.
 - **Real CPU topology.** Cores are grouped by cluster (Efficiency, Performance, Super…) as the hardware reports them, not assumed. User time and kernel time are shown separately.
 - **Memory as the OS sees it.** App / Wired / Compressed / Cached / Free on macOS, and Apps / Kernel / zswap / Cache / Free on Linux. Also compression ratio, swap, paging rates, and the kernel's own *memory pressure* verdict.
 - **Hardware counters per process.** **IPC** (instructions per cycle) shows whether a program keeps the core busy or stalls on memory. **Power in watts** per process is shown too (macOS).
@@ -29,7 +31,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 - **Record, replay, export.** Record a session and replay it later at any speed, stream JSON lines, or serve Prometheus metrics.
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.
 - **One tab per resource, like Activity Monitor.** Memory, Energy, Disk and Network each explain their resource and rank every process by it.
-- **Light on resources.** One live sample of ~800 processes takes ~1.1 ms (about 0.1% of one core at a 1 s refresh); a frame renders in under 1 ms, and still in ~1.2 ms with 5,000 processes in tree view.
+- **Light on resources.** One live sample of ~800 processes takes ~1.1 ms (about 0.1% of one core at a 1 s refresh); a frame renders in under 1 ms, and still in ~1.2 ms with 5,000 processes in tree view. Clock speeds and temperatures add up to about 1 ms on Apple Silicon: the SMC answers slowly, so pulse refreshes a few of its sensors per sample, each within seven samples.
 - **Adapts to any terminal** from 70×20 to ultrawide, with mouse support, dark, light, colour-blind-safe and monochrome themes, and `NO_COLOR` support.
 
 <table>
@@ -43,7 +45,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 </tr>
 <tr>
 <td width="50%"><img src="docs/memory.svg" alt="Memory tab"><br><sub><b>Memory</b>: what each category means, pressure history, swap, compression and paging, with processes ranked by memory.</sub></td>
-<td width="50%"><img src="docs/energy.svg" alt="Energy tab"><br><sub><b>Energy</b>: total power, energy used, the top consumers, and processes ranked by watts (macOS).</sub></td>
+<td width="50%"><img src="docs/energy.svg" alt="Energy tab"><br><sub><b>Energy</b>: total power, the top consumers, each cluster's clock and time at each speed, temperatures, fans and thermal pressure, and processes ranked by watts (macOS).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/disk.svg" alt="Disk tab"><br><sub><b>Disk</b>: throughput, IOPS, latency and bytes per operation, volume usage, and processes ranked by disk I/O.</sub></td>
@@ -100,6 +102,7 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 | `5` `6` `7` `8` | Memory · Energy · Disk · Network |
 | `↑↓` `j k` `pgup pgdn` `g G` | move selection |
 | `enter` | live process details |
+| `e` | explain what is on screen (opens its Learn topic; `esc` returns) |
 | `/` · `esc` | filter · clear / back |
 | `c m w i d T p n` | sort by CPU, memory, power\*, IPC\*, disk, CPU time, PID, name (press again to reverse) |
 | `t` · `u` | tree view · only my processes |
@@ -121,6 +124,8 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 | Per-process IPC & power | ✅ hardware counters, energy | — (columns hidden; Energy tab ranks by CPU time) |
 | Machine power | ✅ SMC + IOReport, no root | RAPL (root on most distributions) |
 | GPU load | ✅ Apple and other IOAccelerator GPUs | AMD (`amdgpu`) |
+| Clock speeds | ✅ per core, time at each step | cpufreq: time at each step, or the current speed |
+| Heat | ✅ CPU, GPU, SSD, battery sensors, fans, thermal pressure | hwmon / thermal zones, fans, throttling rate |
 | Container limits | — | ✅ cgroup v1 and v2, CPU affinity |
 | Other users' processes without root | name / PID / owner only | everything except disk I/O and executable path |
 
@@ -173,6 +178,9 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Whole-machine power | AppleSMC key `PSTR` |
 | Power per domain (CPU, GPU, ANE, DRAM) | IOReport `Energy Model` channels (private framework) |
 | GPU utilisation and memory | IOKit `IOAccelerator` → `PerformanceStatistics` |
+| Clock speeds | IOReport `CPU Stats` → `CPU Core Performance States` (residency per step) + IORegistry `pmgr` → `voltage-states1-sram`, `voltage-states5-sram` (the frequency of each step) |
+| Temperatures and fans | AppleSMC keys `Tp*` `Te*` (CPU), `Tg*` (GPU), `TH*` (SSD), `TB*` (battery); `F0Ac`, `F0Mn`, `F0Mx` |
+| Thermal pressure | `notify_get_state("com.apple.system.thermalpressurelevel")` |
 
 </details>
 
@@ -199,6 +207,9 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Allowed CPUs | `sched_getaffinity(2)` |
 | CPU package power | `/sys/class/powercap/intel-rapl:*/energy_uj` |
 | GPU utilisation | `/sys/class/drm/cardN/device/gpu_busy_percent` |
+| Clock speeds | `cpuN/cpufreq/stats/time_in_state`, else `scaling_cur_freq`; `cpuinfo_max_freq` |
+| Temperatures and fans | `/sys/class/hwmon/*/temp*_input`, `fan*_input`; `/sys/class/thermal/thermal_zone*` without hwmon |
+| Thermal throttling | `cpuN/thermal_throttle/core_throttle_count` |
 
 </details>
 
@@ -243,6 +254,9 @@ make dist             # release binaries into dist/
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Roadmap
+
+- **Rewind.** Keep the last half hour in memory and scroll back through it in the live UI, with markers such as "memory pressure turned yellow" or "Xcode started".
+- **A deeper process view.** Threads and the cluster each runs on, the memory map (code, heap, stacks, libraries), open files and sockets.
 
 - **CPU and Neural Engine power on newer Macs.** On the M6 with macOS 27, IOReport publishes only GPU energy to unprivileged processes, so pulse shows the SMC whole-machine figure with the GPU as its one known part.
 - **Intel and NVIDIA GPUs on Linux** (perf events and NVML).

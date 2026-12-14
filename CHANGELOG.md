@@ -5,6 +5,30 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **What's happening.** The Overview opens with a few sentences on what the machine is doing and whether anything
+  needs attention: memory pressure and swapping (with the largest process), a busy CPU and who is using it, work
+  stuck on the efficiency cores, clocks held down, heat and thermal pressure, nearly full disks, container limits,
+  GPU load. System processes get a plain description ("a virtual machine", "Spotlight indexing"). A condition must
+  hold in two of the last three samples before it is shown; alerts show at once.
+- **`e` explains what is on screen.** It opens the Learn topic behind the Overview's most important observation, the
+  open process, or the current view; `esc` returns.
+- **Clock speeds.** Each core's and cluster's average clock while running, and the share of time at each speed step,
+  from IOReport and the power manager's frequency tables on macOS (no root) and cpufreq on Linux. Shown beside each
+  cluster in the CPU card and in a new Clocks card on the Energy tab.
+- **Heat.** Temperatures grouped by part (CPU, GPU, SSD, battery), fans and the OS's thermal-pressure verdict on macOS
+  (SMC, no root); hwmon or thermal zones, fans and the thermal-throttling rate on Linux. A new Heat card on the
+  Energy tab.
+- `snapshot.clocks` and `snapshot.thermal` in the JSON output; `pulse_cpu_*frequency_mhz`,
+  `pulse_temperature_celsius`, `pulse_fan_speed_rpm`, `pulse_thermal_pressure` and `pulse_thermal_throttles_ps` in
+  the Prometheus metrics; clock and heat checks in `pulse doctor` and the debug log.
+- Learn topics on clock speed (DVFS), heat and thermal pressure, disk space, and how the What's happening card
+  decides what to say.
+
+### Changed
+- tuikit v0.3.1: Learn pages wrap every part at any width.
+- `make test-linux` ignores a local `go.work`.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
