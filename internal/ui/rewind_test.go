@@ -145,13 +145,21 @@ func TestRewindStopsAtTheOldest(t *testing.T) {
 func TestTimelineClick(t *testing.T) {
 	m, _ := rewindModel(t, 60)
 	r := press(m, "[")
-	l := r.timelineLayout()
+	left, right := -1, -1 // the ends of the bar
+	for x := range r.w {
+		if _, ok := r.timeline().PosAt(x, r.w); ok {
+			if left < 0 {
+				left = x
+			}
+			right = x
+		}
+	}
 	var tm tea.Model = r
-	tm, _ = tm.Update(tea.MouseMsg{X: l.barX, Y: r.h - 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	tm, _ = tm.Update(tea.MouseMsg{X: left, Y: r.h - 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	if got := tm.(Model).at; got != r.past.first {
 		t.Errorf("a click at the left end went to %d, want %d", got, r.past.first)
 	}
-	tm, _ = tm.Update(tea.MouseMsg{X: l.barX + l.barW - 1, Y: r.h - 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	tm, _ = tm.Update(tea.MouseMsg{X: right, Y: r.h - 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	if got := tm.(Model).at; got != r.past.newest() {
 		t.Errorf("a click at the right end went to %d, want %d", got, r.past.newest())
 	}

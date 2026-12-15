@@ -143,7 +143,7 @@ func (m Model) viewFooter() string {
 	case m.showHelp:
 		hints = []string{chrome.Hint("esc", "close")}
 	case m.rewound():
-		return m.viewTimeline()
+		return m.timeline().Render(m.w)
 	case m.detailPID != 0:
 		hints = []string{chrome.Hint("esc", "back"), chrome.Hint("tab", "next page"), chrome.Hint("x", "terminate"), chrome.Hint("X", "kill"), chrome.Hint("space", "pause")}
 	case m.tab == tabLearn && m.learnBack >= 0:
