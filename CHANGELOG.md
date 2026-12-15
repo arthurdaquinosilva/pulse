@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
 ### Added
 - **Rewind.** pulse keeps the last 30 minutes in memory. `[` and `]` step one sample back or forward, `{` and `}`
   jump to the previous or next event (an observation appearing on the What's happening card), and `esc` returns to
@@ -128,7 +130,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.1...v0.3.2
