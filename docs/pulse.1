@@ -171,6 +171,12 @@ Switch view.
 .B \(ua \(da j k, enter
 Select a process; open its details.
 .TP
+.B tab \(<- \(->
+In a process's details: switch between its Summary, Threads, Memory map and
+Open files pages. Threads, regions and descriptors are read live, for your
+own processes (all of them as root), and are not kept for rewind or in
+recordings.
+.TP
 .B e
 Explain what is on screen: open the Learn topic behind the most important
 observation on the Overview, or behind the current view;

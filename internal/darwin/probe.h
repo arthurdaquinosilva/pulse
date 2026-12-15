@@ -247,4 +247,54 @@ int pl_fans_read(pl_fan *out, int max);
 // 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping; -1 if unavailable.
 int pl_thermal_pressure(void);
 
+// ------------------------------------------------------------- inspect
+// The inside of one process: threads, memory regions and open files. These
+// work without root for the user's own processes. Each returns the number
+// of items written, or -1 with errno set when the process cannot be read
+// (EPERM: another user's; ESRCH: gone).
+
+#define PL_THREAD_LEVELS 4
+
+typedef struct {
+    uint64_t tid;
+    char     name[64];
+    int      state;    // TH_STATE_*: 1 running, 2 stopped, 3 waiting, 4 uninterruptible, 5 halted
+    int      priority;
+    uint64_t user_ns, system_ns;
+    // Per core type (perf level 0 = fastest): time, cycles, instructions,
+    // energy. nlevels is 0 when the kernel does not provide them.
+    int      nlevels;
+    uint64_t level_ns[PL_THREAD_LEVELS];
+    uint64_t level_cycles[PL_THREAD_LEVELS];
+    uint64_t level_instr[PL_THREAD_LEVELS];
+    uint64_t level_energy_nj[PL_THREAD_LEVELS];
+} pl_thread;
+
+int pl_threads_read(int pid, pl_thread *out, int max);
+
+typedef struct {
+    uint64_t addr, size;
+    uint64_t resident, swapped; // bytes
+    uint32_t tag;               // VM_MEMORY_* user tag
+    int      share_mode;        // SM_*
+    int      prot;              // VM_PROT_* bits
+    char     path[512];
+} pl_region;
+
+int pl_regions_read(int pid, pl_region *out, int max);
+
+enum { PL_FILE_OTHER, PL_FILE_REGULAR, PL_FILE_DIR, PL_FILE_DEVICE, PL_FILE_PIPE,
+       PL_FILE_TCP, PL_FILE_UDP, PL_FILE_UNIX, PL_FILE_SOCKET, PL_FILE_EVENT, PL_FILE_SHM };
+
+typedef struct {
+    int  fd;
+    int  kind;       // PL_FILE_*
+    int  tcp_state;  // TSI_S_*, -1 when not TCP
+    int  lport, rport;
+    char path[512];  // files, directories, devices; unix socket path
+    char laddr[64], raddr[64];
+} pl_file;
+
+int pl_files_read(int pid, pl_file *out, int max);
+
 #endif

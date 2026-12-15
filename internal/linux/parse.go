@@ -221,6 +221,7 @@ type procStat struct {
 	starttime      uint64 // ticks since boot
 	vsize          uint64 // bytes
 	rss            uint64 // pages
+	processor      int    // the CPU it last ran on; -1 when absent
 }
 
 // pfKthread is the PF_KTHREAD bit in /proc/[pid]/stat's flags field.
@@ -240,7 +241,12 @@ func parseProcStat(s string) (procStat, bool) {
 		return procStat{}, false
 	}
 	// f[k] is field number k+3 in proc(5).
+	processor := -1
+	if len(f) > 36 {
+		processor = atoi(f[36])
+	}
 	return procStat{
+		processor: processor,
 		comm:      s[open+1 : end],
 		state:     f[0][0],
 		ppid:      atoi(f[1]),

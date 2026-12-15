@@ -48,6 +48,14 @@ func pick(v [2]string, goos string) string {
 func (m *Model) explainTitle() string {
 	switch {
 	case m.detailPID != 0:
+		switch m.detailPage {
+		case pageThreads:
+			return "Threads, and which cores they run on"
+		case pageMemory:
+			return "The address space: a process's memory map"
+		case pageFiles:
+			return "File descriptors: files, sockets and pipes"
+		}
 		return "Per-process CPU% and CPU time"
 	case m.tab == tabOverview:
 		for _, in := range m.insights {

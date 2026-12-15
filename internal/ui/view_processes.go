@@ -60,6 +60,14 @@ func (m Model) viewDetail(w, h int) string {
 		body := []string{"", style.S.Muted.Render(fmt.Sprintf("Process %d has exited.", m.detailPID)), "", style.S.Muted.Render("Press esc to go back.")}
 		return widget.Card("Process", "", body, w, h, true)
 	}
+	switch m.detailPage {
+	case pageThreads:
+		return m.viewThreads(p, w, h)
+	case pageMemory:
+		return m.viewMemoryMap(p, w, h)
+	case pageFiles:
+		return m.viewFiles(p, w, h)
+	}
 	inner := widget.CardInner(w)
 	twoCol := inner >= 110
 	colW := inner
@@ -226,7 +234,7 @@ func (m Model) viewDetail(w, h int) string {
 	rightCol := append(graphBlock, section("CPU", cpu)...)
 	rightCol = append(rightCol, section("I/O & energy", io)...)
 
-	var body []string
+	body := []string{m.pageTabs(), ""}
 	if twoCol {
 		n := max(len(leftCol), len(rightCol))
 		for i := 0; i < n; i++ {
@@ -240,7 +248,7 @@ func (m Model) viewDetail(w, h int) string {
 			body = append(body, layout.Fit(l, colW)+"      "+r)
 		}
 	} else {
-		body = append(append(rightCol[:len(graphBlock):len(graphBlock)], leftCol...), rightCol[len(graphBlock):]...)
+		body = append(append(append(body, rightCol[:len(graphBlock)]...), leftCol...), rightCol[len(graphBlock):]...)
 	}
 
 	title := fmt.Sprintf("%s · PID %d", p.Name, p.PID)

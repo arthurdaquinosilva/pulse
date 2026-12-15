@@ -38,7 +38,9 @@ func TestScreenshots(t *testing.T) {
 	}{
 		{"overview.svg", "pulse — overview", nil},
 		{"processes.svg", "pulse — processes", []string{"2"}},
-		{"details.svg", "pulse — process details", []string{"2", "enter"}},
+		{"details.svg", "pulse — process details", nil},
+		{"threads.svg", "pulse — threads", []string{"tab"}},
+		{"memorymap.svg", "pulse — memory map", []string{"tab", "tab"}},
 		{"system.svg", "pulse — system", []string{"3"}},
 		{"learn.svg", "pulse — learn", []string{"4"}},
 		{"memory.svg", "pulse — memory", []string{"5"}},
@@ -51,8 +53,9 @@ func TestScreenshots(t *testing.T) {
 	}
 	for _, sh := range shots {
 		frame := press(m, sh.keys...).View()
-		if sh.file == "details.svg" {
-			frame = detail.View()
+		switch sh.file {
+		case "details.svg", "threads.svg", "memorymap.svg":
+			frame = press(detail.(Model), sh.keys...).View()
 		}
 		checkFrame(t, sh.file, frame, w, h)
 		svg := ansisvg.Render(frame, ansisvg.Options{Title: sh.title})
@@ -94,7 +97,20 @@ func demoModel(t testing.TB, w, h, n int) (Model, tea.Model) {
 	for i := 0; i < n; i++ {
 		tm, _ = tm.Update(snapMsg{snap: next()})
 	}
-	return tm.(Model), press(tm.(Model), "2", "enter")
+	// Inspect the process twice, a simulated second apart, so its threads
+	// have rates. The sample in between only moves the demo's clock.
+	detail := inspectOnce(press(tm.(Model), "2", "enter"))
+	next()
+	return tm.(Model), inspectOnce(detail)
+}
+
+// inspectOnce runs the inspection a detail view asks for.
+func inspectOnce(m Model) Model {
+	if cmd := m.inspectCmd(); cmd != nil {
+		tm, _ := m.Update(cmd())
+		return tm.(Model)
+	}
+	return m
 }
 
 // TestDemoFrames renders every tab from the demo machine with realistic

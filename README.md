@@ -29,6 +29,7 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 - **Measured power and GPU.** Whole-machine watts from the SMC and per-domain energy from IOReport on macOS, without root; RAPL package power and AMD GPU load on Linux.
 - **Container-aware.** Inside Docker or Kubernetes, pulse shows usage against the cgroup's memory and CPU limits, CPU throttling and the allowed cores, not the host's totals.
 - **Rewind.** Press `[` to step back through the last half hour, or `{` to jump to the moment something changed ("memory is tight", "the disk is 97% full"). Every view shows that moment, graphs included, and the footer becomes a timeline you can click. `esc` returns to live.
+- **Look inside a process.** A process's details have pages for its threads (each one's CPU, and on Apple Silicon the share of its time on each core type), its memory map (code, libraries, heap, stacks and mapped files, region by region, like `vmmap`), and its open files and network connections with their state. No root needed for your own processes.
 - **Record, replay, export.** Record a session and replay it later at any speed, stream JSON lines, or serve Prometheus metrics.
 - **Full process management.** Sort by any column, filter, tree view, a live detail page, and SIGTERM/SIGKILL with confirmation.
 - **One tab per resource, like Activity Monitor.** Memory, Energy, Disk and Network each explain their resource and rank every process by it.
@@ -39,6 +40,10 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 <tr>
 <td width="50%"><img src="docs/processes.svg" alt="Processes view with IPC, disk I/O and power columns"><br><sub><b>Processes</b>: sort, filter, tree view. IPC, disk I/O and power per process.</sub></td>
 <td width="50%"><img src="docs/details.svg" alt="Process detail view"><br><sub><b>Details</b>: full command line, CPU history, memory footprint, page faults, context switches, syscalls.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/threads.svg" alt="A process's threads"><br><sub><b>Threads</b>: each thread's CPU, time and IPC, and how its time splits between performance and efficiency cores.</sub></td>
+<td width="50%"><img src="docs/memorymap.svg" alt="A process's memory map"><br><sub><b>Memory map</b>: what the address space holds, by kind and region by region, resident against reserved.</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/system.svg" alt="System view with CPU topology and memory hierarchy"><br><sub><b>System</b>: per-cluster caches and live core load, plus a memory-hierarchy latency ladder ("if one cycle took one second").</sub></td>

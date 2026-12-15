@@ -26,6 +26,11 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
 #include <notify.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stddef.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 
 // mach_host_self() hands out a new send right on every call; grab it once.
 static mach_port_t g_host = MACH_PORT_NULL;
@@ -866,4 +871,174 @@ int pl_thermal_pressure(void) {
     uint64_t state = 0;
     if (notify_get_state(g_tp_token, &state) != NOTIFY_STATUS_OK) return -1;
     return (int)state;
+}
+
+// ------------------------------------------------------------- inspect
+
+// Not in the public SDK headers; stable in XNU's proc_info since macOS 12.
+#define PL_PROC_PIDLISTTHREADIDS 28
+#define PL_PROC_PIDTHREADCOUNTS  34
+
+typedef struct {
+    uint64_t instructions, cycles, user_mach, system_mach, energy_nj;
+} pl_ptc_data;
+
+typedef struct {
+    uint16_t    len;
+    uint16_t    reserved0;
+    uint32_t    reserved1;
+    pl_ptc_data counts[PL_THREAD_LEVELS];
+} pl_ptc;
+
+int pl_threads_read(int pid, pl_thread *out, int max) {
+    if (max <= 0) return 0;
+    int cap = max;
+    uint64_t *tids = calloc((size_t)cap, sizeof(uint64_t));
+    if (!tids) return -1;
+    int bytes = proc_pidinfo(pid, PL_PROC_PIDLISTTHREADIDS, 0, tids, cap * (int)sizeof(uint64_t));
+    if (bytes <= 0) {
+        int e = errno;
+        free(tids);
+        errno = e ? e : ESRCH;
+        return -1;
+    }
+    int nt = bytes / (int)sizeof(uint64_t);
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    int out_n = 0;
+    for (int i = 0; i < nt && out_n < max; i++) {
+        struct proc_threadinfo ti;
+        if (proc_pidinfo(pid, PROC_PIDTHREADID64INFO, tids[i], &ti, sizeof(ti)) != (int)sizeof(ti)) continue;
+        pl_thread *t = &out[out_n++];
+        memset(t, 0, sizeof(*t));
+        t->tid = tids[i];
+        strlcpy(t->name, ti.pth_name, sizeof(t->name));
+        t->state = ti.pth_run_state;
+        t->priority = ti.pth_curpri;
+        t->user_ns = ti.pth_user_time;
+        t->system_ns = ti.pth_system_time;
+        pl_ptc c;
+        memset(&c, 0, sizeof(c));
+        int r = proc_pidinfo(pid, PL_PROC_PIDTHREADCOUNTS, tids[i], &c, sizeof(c));
+        if (r > 8 && c.len > 0) {
+            int levels = (r - 8) / (int)sizeof(pl_ptc_data);
+            if (levels > c.len) levels = c.len;
+            if (levels > PL_THREAD_LEVELS) levels = PL_THREAD_LEVELS;
+            t->nlevels = levels;
+            for (int k = 0; k < levels; k++) {
+                t->level_ns[k] = (c.counts[k].user_mach + c.counts[k].system_mach) * tb.numer / tb.denom;
+                t->level_cycles[k] = c.counts[k].cycles;
+                t->level_instr[k] = c.counts[k].instructions;
+                t->level_energy_nj[k] = c.counts[k].energy_nj;
+            }
+        }
+    }
+    free(tids);
+    return out_n;
+}
+
+int pl_regions_read(int pid, pl_region *out, int max) {
+    uint64_t addr = 0;
+    int n = 0;
+    while (n < max) {
+        struct proc_regionwithpathinfo rp;
+        memset(&rp, 0, sizeof(rp));
+        int r = proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, addr, &rp, sizeof(rp));
+        if (r <= 0) {
+            if (n == 0 && errno != 0 && errno != EINVAL) return -1;
+            break; // EINVAL past the last region
+        }
+        const struct proc_regioninfo *pi = &rp.prp_prinfo;
+        if (pi->pri_size == 0) break;
+        pl_region *g = &out[n++];
+        g->addr = pi->pri_address;
+        g->size = pi->pri_size;
+        g->resident = (uint64_t)pi->pri_pages_resident * vm_page_size;
+        g->swapped = (uint64_t)pi->pri_pages_swapped_out * vm_page_size;
+        g->tag = pi->pri_user_tag;
+        g->share_mode = pi->pri_share_mode;
+        g->prot = (int)pi->pri_protection;
+        strlcpy(g->path, rp.prp_vip.vip_path, sizeof(g->path));
+        uint64_t next = pi->pri_address + pi->pri_size;
+        if (next <= addr) break; // never loop
+        addr = next;
+    }
+    return n;
+}
+
+static void addr_text(const struct in_sockinfo *in, int remote, char *buf, size_t len, int *port) {
+    const struct in4in6_addr *a4 = remote ? &in->insi_faddr.ina_46 : &in->insi_laddr.ina_46;
+    const struct in6_addr *a6 = remote ? &in->insi_faddr.ina_6 : &in->insi_laddr.ina_6;
+    *port = ntohs((uint16_t)(remote ? in->insi_fport : in->insi_lport));
+    buf[0] = 0;
+    if (in->insi_vflag & INI_IPV4) inet_ntop(AF_INET, &a4->i46a_addr4, buf, (socklen_t)len);
+    else if (in->insi_vflag & INI_IPV6) inet_ntop(AF_INET6, a6, buf, (socklen_t)len);
+}
+
+int pl_files_read(int pid, pl_file *out, int max) {
+    if (max <= 0) return 0;
+    int cap = max;
+    struct proc_fdinfo *fds = calloc((size_t)cap, sizeof(*fds));
+    if (!fds) return -1;
+    int bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, cap * (int)sizeof(*fds));
+    if (bytes <= 0) {
+        int e = errno;
+        free(fds);
+        errno = e ? e : ESRCH;
+        return -1;
+    }
+    int nf = bytes / (int)sizeof(*fds);
+    int n = 0;
+    for (int i = 0; i < nf && n < max; i++) {
+        pl_file *f = &out[n];
+        memset(f, 0, sizeof(*f));
+        f->fd = fds[i].proc_fd;
+        f->tcp_state = -1;
+        f->kind = PL_FILE_OTHER;
+        switch (fds[i].proc_fdtype) {
+        case PROX_FDTYPE_VNODE: {
+            struct vnode_fdinfowithpath v;
+            if (proc_pidfdinfo(pid, f->fd, PROC_PIDFDVNODEPATHINFO, &v, sizeof(v)) != (int)sizeof(v)) break;
+            strlcpy(f->path, v.pvip.vip_path, sizeof(f->path));
+            mode_t mode = (mode_t)v.pvip.vip_vi.vi_stat.vst_mode;
+            f->kind = S_ISDIR(mode) ? PL_FILE_DIR : (S_ISCHR(mode) || S_ISBLK(mode)) ? PL_FILE_DEVICE
+                    : S_ISFIFO(mode) ? PL_FILE_PIPE : PL_FILE_REGULAR;
+            break;
+        }
+        case PROX_FDTYPE_PIPE:
+            f->kind = PL_FILE_PIPE;
+            break;
+        case PROX_FDTYPE_KQUEUE:
+        case PROX_FDTYPE_FSEVENTS:
+            f->kind = PL_FILE_EVENT;
+            break;
+        case PROX_FDTYPE_PSHM:
+            f->kind = PL_FILE_SHM;
+            break;
+        case PROX_FDTYPE_SOCKET: {
+            struct socket_fdinfo s;
+            f->kind = PL_FILE_SOCKET;
+            if (proc_pidfdinfo(pid, f->fd, PROC_PIDFDSOCKETINFO, &s, sizeof(s)) != (int)sizeof(s)) break;
+            if (s.psi.soi_kind == SOCKINFO_TCP) {
+                f->kind = PL_FILE_TCP;
+                f->tcp_state = s.psi.soi_proto.pri_tcp.tcpsi_state;
+                addr_text(&s.psi.soi_proto.pri_tcp.tcpsi_ini, 0, f->laddr, sizeof(f->laddr), &f->lport);
+                addr_text(&s.psi.soi_proto.pri_tcp.tcpsi_ini, 1, f->raddr, sizeof(f->raddr), &f->rport);
+            } else if (s.psi.soi_kind == SOCKINFO_IN) {
+                f->kind = s.psi.soi_protocol == IPPROTO_UDP ? PL_FILE_UDP : PL_FILE_SOCKET;
+                addr_text(&s.psi.soi_proto.pri_in, 0, f->laddr, sizeof(f->laddr), &f->lport);
+                addr_text(&s.psi.soi_proto.pri_in, 1, f->raddr, sizeof(f->raddr), &f->rport);
+            } else if (s.psi.soi_kind == SOCKINFO_UN) {
+                f->kind = PL_FILE_UNIX;
+                const struct sockaddr_un *sun = &s.psi.soi_proto.pri_un.unsi_addr.ua_sun;
+                if (sun->sun_len > offsetof(struct sockaddr_un, sun_path))
+                    strlcpy(f->path, sun->sun_path, sizeof(f->path));
+            }
+            break;
+        }
+        }
+        n++;
+    }
+    free(fds);
+    return n;
 }

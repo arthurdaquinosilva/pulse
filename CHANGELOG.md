@@ -12,6 +12,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   click on it jumps there. Each sample keeps its busiest processes (by CPU, memory, power and disk), about 20 KiB,
   so half an hour costs about 35 MiB. Signals are off while rewound. `--rewind DURATION` or `rewind` in the config
   file changes the window; 0 turns it off. Works in replays too.
+- **Look inside a process.** The detail view gains pages, switched with `tab` and `←`/`→`:
+  - **Threads**: every thread's name, state, CPU%, CPU time and IPC. On Apple Silicon, a bar shows how each
+    thread's time divides between core types (from the kernel's per-thread, per-core-type counters); on Linux,
+    the CPU each thread last ran on.
+  - **Memory map**: the address space by kind (program, libraries, heap, stacks, mapped files, graphics, shared,
+    reserved) with resident and reserved sizes, then every region with its addresses, permissions and file.
+  - **Open files**: every descriptor, with the path, or for sockets the local and remote address and TCP state.
+  Read live, only while the details are open; another user's process says why it can't be read.
+- Learn topics on threads and core types, the address space, and file descriptors; `e` on each page opens its own.
 - A process's detail view starts with its CPU history from the rewind buffer instead of an empty graph.
 
 ### Fixed

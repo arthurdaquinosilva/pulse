@@ -146,7 +146,34 @@ static void round_trip(int verbose) {
     int tp = pl_thermal_pressure();
     CHECK(tp >= -1 && tp <= 4, "thermal pressure %d", tp);
 
+    // Inspect: our own process, and PID 1, which belongs to root.
+    static pl_thread threads[256];
+    int nth = pl_threads_read(getpid(), threads, 256);
+    CHECK(nth > 0, "no threads for ourselves");
+    for (int i = 0; i < nth; i++) {
+        CHECK(threads[i].name[sizeof(threads[i].name) - 1] == 0, "thread name not terminated");
+        CHECK(threads[i].nlevels >= 0 && threads[i].nlevels <= PL_THREAD_LEVELS, "thread levels %d", threads[i].nlevels);
+    }
+    pl_thread onethread[1];
+    CHECK(pl_threads_read(getpid(), onethread, 1) == 1, "short thread buffer");
+    static pl_region regs[4096];
+    int nreg = pl_regions_read(getpid(), regs, 4096);
+    CHECK(nreg > 10, "only %d regions for ourselves", nreg);
+    for (int i = 0; i < nreg; i++) CHECK(regs[i].path[sizeof(regs[i].path) - 1] == 0, "region path not terminated");
+    pl_region tworegs[2];
+    CHECK(pl_regions_read(getpid(), tworegs, 2) == 2, "short region buffer");
+    static pl_file files[512];
+    int nfiles = pl_files_read(getpid(), files, 512);
+    CHECK(nfiles >= 3, "only %d files for ourselves", nfiles);
+    pl_file onefile[1];
+    CHECK(pl_files_read(getpid(), onefile, 1) == 1, "short file buffer");
+    if (getuid() != 0) {
+        CHECK(pl_threads_read(1, threads, 256) == -1, "read launchd's threads without root");
+        CHECK(pl_files_read(1, files, 512) == -1, "read launchd's files without root");
+    }
+
     if (verbose) {
+        printf("inspect: %d threads (%d core types), %d regions, %d files\n", nth, nth > 0 ? threads[0].nlevels : 0, nreg, nfiles);
         printf("clocks: %d cores, %d frequency tables; heat: %d sensors, %d fans, pressure %d\n", nc, ntab, ns, nf, tp);
         printf("probe: %d CPUs, %d cluster types, %d processes, %d interfaces, page %llu B\n",
                ncpu, nt, np, ni, (unsigned long long)vm.page_size);

@@ -197,6 +197,44 @@ var topics = []topic{
 		},
 	},
 	{
+		title:       "Threads, and which cores they run on",
+		source:      "proc_pidinfo(PROC_PIDLISTTHREADIDS, PROC_PIDTHREADID64INFO); per core type: PROC_PIDTHREADCOUNTS",
+		linuxSource: "/proc/[pid]/task/[tid]/stat → utime, stime, processor",
+		body: []string{
+			"A process is an address space and some resources; a thread is what actually runs. The scheduler places threads, not processes, on cores, so a process's CPU% is the sum of its threads': 250% means about two and a half threads kept busy. A program with one busy thread can never use more than 100%, however many cores the machine has.",
+			"On Apple Silicon the scheduler chooses the kind of core from each thread's quality of service. Work the user is waiting for (user-interactive, user-initiated) goes to the performance cores; background work (indexing, backups) goes to the efficiency cores, which do less per cycle but use a fraction of the energy. The kernel counts each thread's time, cycles and instructions per core type, which is how the Threads page shows where each one ran.",
+			"Threads are named by the program: com.apple.root.* are Grand Central Dispatch queues by priority, NSEventThread handles input, and unnamed threads are usually workers from a pool.",
+		},
+		linuxBody: []string{
+			"A process is an address space and some resources; a thread is what actually runs. The scheduler places threads, not processes, on CPUs, so a process's CPU% is the sum of its threads': 250% means about two and a half threads kept busy. A program with one busy thread can never use more than 100%, however many cores the machine has.",
+			"Linux gives each thread its own ID and a directory under /proc/[pid]/task. Its stat file says which CPU it last ran on: on a hybrid CPU that tells whether it was on a performance or an efficiency core, though a thread can migrate many times a second.",
+		},
+	},
+	{
+		title:       "The address space: a process's memory map",
+		source:      "proc_pidinfo(PROC_PIDREGIONPATHINFO) region by region; VM_MEMORY_* tags",
+		linuxSource: "/proc/[pid]/smaps → each mapping, its permissions, Rss and Swap",
+		body: []string{
+			"Every process sees its own private range of addresses, 2^47 bytes or more, and the kernel maps pieces of it, regions, onto RAM or files on demand. Each region has permissions: r-x for code, rw- for data, r-- for constants, --- for space that must never be touched.",
+			"The program's code and the shared libraries are files mapped into memory; their pages are read from disk only when touched, and shared with every process using the same library. The heap is where malloc puts objects. Each thread has a stack, with a guard page below it that crashes the program cleanly on overflow instead of letting it corrupt the heap.",
+			"That is why Virtual is so much larger than Resident: allocators and the runtime reserve huge ranges up front and touch only what they need. Only resident pages cost RAM. On macOS the libraries live in the dyld shared cache, one large region mapped into every app.",
+		},
+		linuxBody: []string{
+			"Every process sees its own private range of addresses, 2^47 bytes on x86-64, and the kernel maps pieces of it, mappings, onto RAM or files on demand. Each has permissions: r-xp for code, rw-p for data, ---p for space that must never be touched (p for private, s for shared).",
+			"The program's code and its .so libraries are files mapped into memory; their pages are read from disk only when touched, and shared with every process using the same library. [heap] is the classic malloc heap; large allocations, thread arenas and language runtimes (Go, Java, V8) use anonymous mappings instead, which pulse shows as Other. Each thread has a stack with a guard page below it.",
+			"That is why VSZ is so much larger than RSS: allocators reserve address space up front and touch only what they need. Only resident pages cost RAM.",
+		},
+	},
+	{
+		title:       "File descriptors: files, sockets and pipes",
+		source:      "proc_pidinfo(PROC_PIDLISTFDS) → proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO, PROC_PIDFDSOCKETINFO)",
+		linuxSource: "/proc/[pid]/fd/* links · /proc/[pid]/net/{tcp,tcp6,udp,udp6,unix} for socket addresses",
+		body: []string{
+			"A process reaches everything outside itself through file descriptors: small numbers that index a table the kernel keeps for it. 0, 1 and 2 are standard input, output and error; open() returns the lowest free number. The same table holds regular files, directories, devices, pipes to other processes, sockets and event queues, which is the Unix idea that everything is a file.",
+			"For a TCP socket the state tells the story: listen is a server waiting for connections, established a live connection, time wait one that has closed but whose address is kept for a while so late packets are not mistaken for a new connection. A process has a limit on open descriptors (ulimit -n), and running out makes open and accept fail.",
+		},
+	},
+	{
 		title:  "IPC: instructions per cycle",
 		os:     "darwin",
 		source: "proc_pid_rusage(RUSAGE_INFO_V6) → ri_instructions, ri_cycles (hardware performance counters)",

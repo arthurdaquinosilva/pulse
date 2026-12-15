@@ -63,6 +63,18 @@ func press(m Model, keys ...string) Model {
 
 func init() { frametest.DumpEnv = "PULSE_DUMP" } // make frames prints them
 
+// inspected runs the inspection a detail view asks for, twice so thread
+// rates exist, as the program would after a sample.
+func inspected(m Model) Model {
+	var tm tea.Model = m
+	for i := 0; i < 2; i++ {
+		if cmd := tm.(Model).inspectCmd(); cmd != nil {
+			tm, _ = tm.Update(cmd())
+		}
+	}
+	return tm.(Model)
+}
+
 func checkFrame(t *testing.T, name string, frame string, w, h int) {
 	t.Helper()
 	frametest.Check(t, name, frame, w, h)
@@ -102,6 +114,12 @@ func TestFramesFitTerminal(t *testing.T) {
 				"rewound":     press(m, "["),
 				"rewoundproc": press(m, "2", "["),
 			}
+			opened := inspected(press(m, "2", "down", "enter"))
+			views["threads"] = press(opened, "tab")
+			views["memmap"] = press(opened, "tab", "tab")
+			views["files"] = press(opened, "tab", "tab", "tab")
+			views["memmapend"] = press(opened, "tab", "tab", "G")
+			views["threadsreading"] = press(m, "2", "enter", "tab")
 			for name, v := range views {
 				checkFrame(t, fmt.Sprintf("%s/%s@%dx%d", osName, name, w, h), v.View(), w, h)
 			}

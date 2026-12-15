@@ -1,7 +1,9 @@
 package metricstest
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/arthurdaquinosilva/pulse/internal/metrics"
@@ -418,4 +420,108 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// InspectProcess implements metrics.Inspector with a plausible inside for
+// any demo process: threads that share its CPU time (the first ones mostly
+// on the performance cores, the rest on the efficiency cores), a memory
+// map the size of its footprint, and a few open files and sockets.
+func (d *Demo) InspectProcess(pid int) (metrics.InspectRaw, error) {
+	var p *demoProc
+	for i := range d.procs {
+		if d.procs[i].raw.PID == pid {
+			p = &d.procs[i]
+		}
+	}
+	if p == nil {
+		return metrics.InspectRaw{}, fmt.Errorf("no process %d", pid)
+	}
+	if !p.raw.HasTask {
+		const why = "another user's process: run pulse with sudo to see inside it"
+		return metrics.InspectRaw{ThreadsErr: why, RegionsErr: why, FilesErr: why}, nil
+	}
+	var out metrics.InspectRaw
+	names := []string{"main", "com.apple.root.user-initiated-qos", "com.apple.root.default-qos", "llvm-worker-0", "llvm-worker-1",
+		"llvm-worker-2", "com.apple.NSEventThread", "", "com.apple.root.utility-qos", "", "", "com.apple.root.background-qos"}
+	n := min(max(p.raw.Threads, 1), 24)
+	total := float64(p.raw.UserNS + p.raw.SystemNS)
+	weight, sum := make([]float64, n), 0.0
+	for i := range weight {
+		weight[i] = math.Pow(0.55, float64(i))
+		sum += weight[i]
+	}
+	for i := 0; i < n; i++ {
+		ns := total * weight[i] / sum
+		pShare := math.Max(0.05, 0.92-0.12*float64(i)) // later threads drift to the efficiency cores
+		state := metrics.ProcState('S')
+		if i < p.raw.RunningThreads {
+			state = 'R'
+		}
+		name := ""
+		if i < len(names) {
+			name = names[i]
+		}
+		cyc := ns / 1e9 * 3.9e9
+		out.Threads = append(out.Threads, metrics.ThreadRaw{
+			ID: uint64(pid*1000 + i), Name: name, State: state, Priority: 31 - min(i, 27),
+			User: time.Duration(ns * (1 - p.sysShare)), System: time.Duration(ns * p.sysShare), LastCPU: -1,
+			ByCluster: []metrics.ClusterCounters{
+				{Time: time.Duration(ns * pShare), Cycles: uint64(cyc * pShare), Instructions: uint64(cyc * pShare * p.ipc)},
+				{Time: time.Duration(ns * (1 - pShare)), Cycles: uint64(cyc * (1 - pShare) * 0.4), Instructions: uint64(cyc * (1 - pShare) * 0.4 * p.ipc * 0.8)},
+			},
+		})
+	}
+
+	fp := float64(p.raw.Footprint)
+	addr := uint64(0x100000000)
+	region := func(kind, path, prot string, size, resident float64) {
+		r := metrics.Region{Start: addr, Size: uint64(size), Resident: uint64(math.Min(resident, size)), Kind: kind, Path: path, Prot: prot}
+		out.Regions = append(out.Regions, r)
+		addr += (r.Size + 0xffff) &^ 0xffff
+	}
+	region(metrics.RegionProgram, p.path, "r-x", 24<<20, 0.03*fp)
+	region(metrics.RegionProgram, p.path, "rw-", 2<<20, 0.004*fp)
+	for i, lib := range []string{"/usr/lib/dyld", "/System/Library/dyld/dyld_shared_cache_arm64e", "/usr/lib/libobjc.A.dylib"} {
+		region(metrics.RegionLibrary, lib, "r-x", float64(int(64<<20)>>i), 0.05*fp/float64(i+1))
+	}
+	for i := 0; i < 6; i++ {
+		region(metrics.RegionHeap, "", "rw-", 0.12*fp*float64(6-i)/3, 0.1*fp*float64(6-i)/3)
+	}
+	for i := 0; i < n; i++ {
+		region(metrics.RegionStack, "", "rw-", 512<<10, float64(int(64<<10)>>min(i, 3)))
+		region(metrics.RegionGuard, "", "---", 16<<10, 0)
+	}
+	region(metrics.RegionFile, "/Users/dev/Library/Developer/Xcode/DerivedData/ModuleCache/Foundation.pcm", "r--", 0.06*fp, 0.05*fp)
+	region(metrics.RegionGraphic, "", "rw-", 32<<20, 0.01*fp)
+	region(metrics.RegionShared, "", "rw-", 4<<20, 1<<20)
+	region(metrics.RegionOther, "", "rw-", 0.05*fp, 0.03*fp)
+	region(metrics.RegionGuard, "", "---", 64<<30, 0)
+
+	out.Files = []metrics.OpenFile{
+		{FD: 0, Kind: metrics.FileDevice, Path: "/dev/null"},
+		{FD: 1, Kind: metrics.FilePipe},
+		{FD: 2, Kind: metrics.FilePipe},
+		{FD: 3, Kind: metrics.FileEvent},
+		{FD: 4, Kind: metrics.FileUnix, Path: "/private/var/run/mDNSResponder"},
+		{FD: 5, Kind: metrics.FileDir, Path: "/Users/dev/src/renderer"},
+		{FD: 6, Kind: metrics.FileRegular, Path: "/Users/dev/src/renderer/" + sourceFile(p.args)},
+		{FD: 7, Kind: metrics.FileRegular, Path: "/Users/dev/Library/Developer/Xcode/DerivedData/Renderer/Build/Intermediates.noindex/Pipeline.o"},
+		{FD: 8, Kind: metrics.FileTCP, Local: "192.168.1.24:52114", Remote: "17.253.144.10:443", State: "established"},
+		{FD: 9, Kind: metrics.FileTCP, Local: "127.0.0.1:7878", State: "listen"},
+		{FD: 10, Kind: metrics.FileUDP, Local: "*:5353"},
+	}
+	return out, nil
+}
+
+// sourceFile is the last argument that names a file, for the demo's open
+// files.
+func sourceFile(args []string) string {
+	for i := len(args) - 1; i > 0; i-- {
+		for _, ext := range []string{".swift", ".c", ".m", ".cpp", ".go"} {
+			if strings.HasSuffix(args[i], ext) {
+				return args[i]
+			}
+		}
+	}
+	return "notes.txt"
 }

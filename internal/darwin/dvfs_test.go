@@ -3,6 +3,8 @@ package darwin
 import (
 	"slices"
 	"testing"
+
+	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 )
 
 // Tables as published on an M-series chip with macOS 27: kHz for the CPU
@@ -90,5 +92,59 @@ func TestSensorPrefixesHaveGroups(t *testing.T) {
 	}
 	if got := clean("Tp\x1b[2J0a\x00"); got != "Tp[2J0a" {
 		t.Errorf("clean kept control characters: %q", got)
+	}
+}
+
+func TestRegionKind(t *testing.T) {
+	exe := "/Applications/Demo.app/Contents/MacOS/Demo"
+	for _, c := range []struct {
+		tag         uint32
+		share, prot int
+		path, want  string
+	}{
+		{0, 2, 5, exe, metrics.RegionProgram},
+		{0, 1, 5, "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit", metrics.RegionLibrary},
+		{0, 1, 5, "/usr/lib/libz.1.dylib", metrics.RegionLibrary},
+		{0, 1, 1, "/Users/me/Library/Caches/index.db", metrics.RegionFile},
+		{2, 2, 3, "", metrics.RegionHeap},
+		{11, 2, 3, "", metrics.RegionHeap},
+		{30, 2, 3, "", metrics.RegionStack},
+		{31, 3, 0, "", metrics.RegionGuard},
+		{0, 3, 3, "", metrics.RegionGuard}, // empty: reserved, nothing mapped
+		{32, 1, 5, "", metrics.RegionLibrary},
+		{35, 1, 3, "", metrics.RegionLibrary},
+		{88, 4, 3, "", metrics.RegionGraphic},
+		{0, 4, 3, "", metrics.RegionShared},
+		{240, 2, 3, "", metrics.RegionOther},
+	} {
+		if got := regionKind(c.tag, c.share, c.prot, c.path, exe); got != c.want {
+			t.Errorf("tag %d share %d prot %d %q: %s, want %s", c.tag, c.share, c.prot, c.path, got, c.want)
+		}
+	}
+	if protText(5) != "r-x" || protText(3) != "rw-" || protText(0) != "---" {
+		t.Error("protText")
+	}
+}
+
+func TestSocketText(t *testing.T) {
+	for _, c := range []struct {
+		addr string
+		port int
+		want string
+	}{
+		{"127.0.0.1", 5432, "127.0.0.1:5432"}, {"0.0.0.0", 53, "*:53"}, {"::", 0, ""}, {"fe80::1", 443, "[fe80::1]:443"}, {"", 0, ""},
+	} {
+		if got := hostPort(c.addr, c.port); got != c.want {
+			t.Errorf("%q %d: %q, want %q", c.addr, c.port, got, c.want)
+		}
+	}
+	if tcpState(1) != "listen" || tcpState(4) != "established" || tcpState(99) != "" {
+		t.Error("tcpState")
+	}
+	if fileKind(5) != metrics.FileTCP || fileKind(9) != metrics.FileEvent || fileKind(42) != metrics.FileOther {
+		t.Error("fileKind")
+	}
+	if threadState(1) != 'R' || threadState(3) != 'S' || threadState(9) != 0 {
+		t.Error("threadState")
 	}
 }

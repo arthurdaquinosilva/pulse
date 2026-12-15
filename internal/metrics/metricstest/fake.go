@@ -28,6 +28,8 @@ type Fake struct {
 	Sensors         []metrics.Sensor
 	ThermalPressure string
 	Throttles       bool // adds a throttle counter that grows by 2 per read
+
+	inspects int
 }
 
 // New returns a Fake with a 3-cluster, 12-core topology.
@@ -219,4 +221,38 @@ func (f *Fake) Thermal() (metrics.ThermalRaw, bool) {
 	return metrics.ThermalRaw{Pressure: f.ThermalPressure, Sensors: f.Sensors,
 		Throttles: 2 * f.step, HasThrottles: f.Throttles,
 		Fans: []metrics.Fan{{Name: "Fan", RPM: 2000, MinRPM: 1000, MaxRPM: 5000}}}, true
+}
+
+// InspectProcess implements metrics.Inspector. Each call, thread 1 runs
+// 100 ms and thread 2 runs 50 ms, split 3:1 between the first two clusters;
+// thread 3 sleeps. PID 1 belongs to another user: nothing can be read.
+func (f *Fake) InspectProcess(pid int) (metrics.InspectRaw, error) {
+	if pid == 1 {
+		const why = "another user's process"
+		return metrics.InspectRaw{ThreadsErr: why, RegionsErr: why, FilesErr: why}, nil
+	}
+	f.inspects++
+	n := time.Duration(f.inspects)
+	split := func(d time.Duration) []metrics.ClusterCounters {
+		return []metrics.ClusterCounters{{Time: d * 3 / 4, Cycles: 3000, Instructions: 6000}, {Time: d / 4, Cycles: 1000, Instructions: 1000}}
+	}
+	return metrics.InspectRaw{
+		Threads: []metrics.ThreadRaw{
+			{ID: 101, Name: "main", State: 'R', Priority: 31, User: n * 80 * time.Millisecond, System: n * 20 * time.Millisecond, ByCluster: split(n * 100 * time.Millisecond), LastCPU: -1},
+			{ID: 102, Name: "worker", State: 'R', Priority: 31, User: n * 50 * time.Millisecond, ByCluster: split(n * 50 * time.Millisecond), LastCPU: -1},
+			{ID: 103, Name: "", State: 'S', Priority: 4, User: time.Millisecond, LastCPU: -1},
+		},
+		Regions: []metrics.Region{
+			{Start: 0x100000000, Size: 4 << 20, Resident: 2 << 20, Kind: metrics.RegionProgram, Path: "/usr/bin/fake", Prot: "r-x"},
+			{Start: 0x200000000, Size: 64 << 20, Resident: 40 << 20, Kind: metrics.RegionHeap, Prot: "rw-"},
+			{Start: 0x300000000, Size: 8 << 20, Resident: 64 << 10, Kind: metrics.RegionStack, Prot: "rw-"},
+			{Start: 0x400000000, Size: 1 << 30, Kind: metrics.RegionGuard, Prot: "---"},
+		},
+		Files: []metrics.OpenFile{
+			{FD: 0, Kind: metrics.FileDevice, Path: "/dev/null"},
+			{FD: 3, Kind: metrics.FileRegular, Path: "/var/log/fake.log"},
+			{FD: 4, Kind: metrics.FileTCP, Local: "127.0.0.1:8080", State: "listen"},
+			{FD: 5, Kind: metrics.FileTCP, Local: "127.0.0.1:8080", Remote: "127.0.0.1:51000", State: "established"},
+		},
+	}, nil
 }

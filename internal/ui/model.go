@@ -145,6 +145,12 @@ type Model struct {
 	diag     *insight.Diagnoser
 	insights []insight.Insight // what the "What's happening" card says
 
+	// The detail view's pages, and what pulse read inside the process.
+	detailPage         detailPage
+	pageCur            [numDetailPages]int
+	insp               *metrics.Inspection
+	inspectUnsupported bool
+
 	past       *history          // the recent past, nil when rewind is off
 	at         int64             // the sample shown while rewound; -1 when live
 	liveSnap   *metrics.Snapshot // the newest snapshot, kept whole while rewound
@@ -210,6 +216,33 @@ type tickMsg time.Time
 type snapMsg struct {
 	snap *metrics.Snapshot
 	err  error
+}
+
+// inspectMsg carries what was read inside the process whose details are
+// open.
+type inspectMsg struct {
+	pid int
+	in  *metrics.Inspection
+	err error
+}
+
+// inspector is a Feed that can look inside a process: the live sampler.
+type inspector interface {
+	Inspect(pid int) (*metrics.Inspection, error)
+}
+
+// inspectCmd reads inside the process whose details are open, when the
+// screen shows it live.
+func (m Model) inspectCmd() tea.Cmd {
+	ins, ok := m.feed.(inspector)
+	if !ok || m.detailPID == 0 || m.replay || m.rewound() {
+		return nil
+	}
+	pid := m.detailPID
+	return func() tea.Msg {
+		in, err := ins.Inspect(pid)
+		return inspectMsg{pid: pid, in: in, err: err}
+	}
 }
 
 func (m Model) sampleCmd() tea.Cmd {
@@ -283,7 +316,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = nil
 			m.apply(msg.snap)
 		}
-		return m, m.tickCmd()
+		return m, tea.Batch(m.tickCmd(), m.inspectCmd())
+
+	case inspectMsg:
+		if msg.pid == m.detailPID {
+			if msg.in == nil && msg.err == nil {
+				m.inspectUnsupported = true
+			}
+			if msg.err == nil {
+				m.insp = msg.in
+			}
+		}
+		return m, nil
 
 	case tea.MouseMsg:
 		return m.handleMouse(msg)
@@ -519,9 +563,17 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.switchTab(tab(key[0] - '1'))
 		return m, nil
 	case "tab", "right":
+		if m.detailPID != 0 && !m.showHelp {
+			m.detailPage = (m.detailPage + 1) % numDetailPages
+			return m, nil
+		}
 		m.switchTab(m.tab + 1)
 		return m, nil
 	case "shift+tab", "left":
+		if m.detailPID != 0 && !m.showHelp {
+			m.detailPage = (m.detailPage + numDetailPages - 1) % numDetailPages
+			return m, nil
+		}
 		m.switchTab(m.tab - 1)
 		return m, nil
 	case " ", "p":
@@ -579,6 +631,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.detailPID != 0 {
+		cur, n := &m.pageCur[m.detailPage], m.pageRows()
+		page := max(1, m.h-chromeH-12)
 		switch key {
 		case "enter", "backspace":
 			m.detailPID = 0
@@ -586,6 +640,18 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if p := m.findProc(m.detailPID); p != nil {
 				m.askKill(p, key == "X")
 			}
+		case "up", "k":
+			*cur = max(0, *cur-1)
+		case "down", "j":
+			*cur = max(0, min(n-1, *cur+1))
+		case "pgup", "ctrl+u", "ctrl+b":
+			*cur = max(0, *cur-page)
+		case "pgdown", "ctrl+d", "ctrl+f":
+			*cur = max(0, min(n-1, *cur+page))
+		case "home", "g":
+			*cur = 0
+		case "end", "G":
+			*cur = max(0, n-1)
 		}
 		return m, nil
 	}
@@ -624,6 +690,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if p := m.table.selected(); p != nil {
 			m.openDetail(p)
+			return m, m.inspectCmd()
 		}
 	case "/":
 		m.filtering = true
@@ -682,6 +749,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // openDetail shows p's details. Its CPU graph starts from what the rewind
 // history remembers of it, ending at the moment on screen.
 func (m *Model) openDetail(p *metrics.Process) {
+	if m.insp != nil && m.insp.PID != p.PID {
+		m.insp = nil
+	}
+	m.pageCur = [numDetailPages]int{}
 	m.detailPID = p.PID
 	m.detailHist = widget.NewRing(historyLen)
 	m.detailHistPID = p.PID
@@ -781,6 +852,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				if idx < len(m.table.rows) {
 					if idx == m.table.cursor && m.table.selected() != nil {
 						m.openDetail(m.table.selected()) // second click opens
+						return m, m.inspectCmd()
 					}
 					m.table.moveTo(idx)
 				}

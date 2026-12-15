@@ -50,6 +50,7 @@ type Sampler struct {
 	prevThermal ThermalRaw
 	hasLimits   bool
 	prevEnergy  map[string]uint64
+	inspect     inspectState // the process whose details are open
 }
 
 // NewSampler reads static system information and takes a baseline reading,

@@ -36,6 +36,7 @@ var helpGroups = []bindingGroup{
 		{"pgup pgdn", "page up / down", ""},
 		{"g G", "first / last row", ""},
 		{"enter", "open process details", ""},
+		{"tab ←/→", "in details: Summary · Threads · Memory map · Open files", ""},
 		{"/", "filter by name, command, user, PID", ""},
 		{"esc", "clear filter / go back", ""},
 		{"t", "toggle tree view (parent → children)", ""},
