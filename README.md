@@ -61,7 +61,13 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 
 ## Install
 
-**Prebuilt binaries** are attached to each [GitHub release](https://github.com/arthurdaquinosilva/pulse/releases): `pulse-darwin-arm64`, plus static `pulse-linux-amd64` and `pulse-linux-arm64`.
+**With Homebrew**, on macOS or Linux (the man page and shell completions come too):
+
+```sh
+brew install arthurdaquinosilva/tap/pulse
+```
+
+**Prebuilt binaries** are attached to each [GitHub release](https://github.com/arthurdaquinosilva/pulse/releases): `pulse-darwin-arm64` and `pulse-darwin-amd64` for macOS 13 or later, plus static `pulse-linux-amd64` and `pulse-linux-arm64`.
 
 ```sh
 gh release download --repo arthurdaquinosilva/pulse --pattern 'pulse-darwin-arm64'

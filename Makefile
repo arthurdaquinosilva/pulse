@@ -7,7 +7,15 @@ MANDIR  ?= $(PREFIX)/share/man/man1
 
 FUZZTIME ?= 30s
 
-.PHONY: all build run test race vet fmt lint vuln check fuzz bench overhead probe-check frames screenshots hero dist test-linux install uninstall clean
+# The oldest macOS the release binaries run on: what Go supports. Without it,
+# cgo asks for the version of the Mac that builds them. The formula says the
+# same (scripts/formula.sh).
+MACOS_MIN := 13.0
+# A flag and not MACOSX_DEPLOYMENT_TARGET: Go's build cache does not look at
+# that, and would reuse C code compiled for a newer macOS.
+MACOS_FLAG := -mmacosx-version-min=$(MACOS_MIN)
+
+.PHONY: all build run test race vet fmt lint vuln check fuzz bench overhead probe-check frames screenshots hero dist tap test-linux install uninstall clean
 
 all: check build
 
@@ -70,13 +78,28 @@ screenshots: ## Regenerate docs/*.svg from the built-in demo data
 hero: screenshots ## Render docs/hero.png for the README (needs Chrome)
 	./scripts/hero.sh
 
-dist: ## Release binaries: static Linux amd64/arm64 + native macOS
-	mkdir -p dist
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 ./cmd/pulse
-	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 ./cmd/pulse
-	@if [ "$$(go env GOOS)" = darwin ]; then \
-		go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-$$(go env GOARCH) ./cmd/pulse; fi
+dist: ## Release binaries: static Linux, and on a Mac also macOS, each for amd64 and arm64
+	rm -rf dist && mkdir -p dist
+	@for arch in amd64 arm64; do \
+		echo "dist/$(BINARY)-linux-$$arch"; \
+		GOWORK=off GOOS=linux GOARCH=$$arch CGO_ENABLED=0 \
+			go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-$$arch ./cmd/pulse || exit 1; \
+	done
+	@if [ "$$(uname)" != Darwin ]; then echo "no macOS binaries: they need a Mac"; exit 0; fi; \
+	for arch in amd64 arm64; do \
+		echo "dist/$(BINARY)-darwin-$$arch"; \
+		cc=$$arch; [ $$arch = amd64 ] && cc=x86_64; \
+		GOWORK=off GOOS=darwin GOARCH=$$arch CGO_ENABLED=1 CC="clang -arch $$cc" \
+			CGO_CFLAGS="-O2 -g $(MACOS_FLAG)" CGO_LDFLAGS="-O2 -g $(MACOS_FLAG)" \
+			go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-darwin-$$arch ./cmd/pulse || exit 1; \
+		otool -l dist/$(BINARY)-darwin-$$arch | grep -q "minos $(MACOS_MIN)$$" || \
+			{ echo "dist/$(BINARY)-darwin-$$arch does not start on macOS $(MACOS_MIN)"; exit 1; }; \
+	done
+	cd dist && shasum -a 256 $(BINARY)-* > SHA256SUMS
 	@ls -lh dist
+
+tap: ## Point the Homebrew formula at this tag's release, and push it (needs gh)
+	./scripts/tap.sh $(VERSION)
 
 test-linux: ## Full suite + live frames on a Linux kernel, then cgroup limits in a capped container (Docker)
 	go mod download

@@ -56,3 +56,16 @@ Add an entry under *Unreleased* in [CHANGELOG.md](CHANGELOG.md). Write commit me
 Include the output of `pulse doctor`. If something goes wrong while pulse runs, reproduce it with
 `pulse --debug pulse.log` and attach the log, which holds no process names. A short recording
 (`pulse record -d 30s bug.pulse`) helps with display bugs, but it does contain your process list and command lines.
+
+## Releasing
+
+On a Mac, because the macOS binaries need its SDK:
+
+1. Run `make check race` and `make test-linux`. In CHANGELOG.md, move what is under *Unreleased* to
+   `## [X.Y.Z] - date`. Commit, push, and wait for CI to pass.
+2. `git tag -a vX.Y.Z -m "pulse vX.Y.Z" && git push origin vX.Y.Z`.
+3. With the tag checked out and nothing changed: `make dist`, then
+   `gh release create vX.Y.Z --verify-tag --title "pulse vX.Y.Z" --notes "..." dist/*`, with that changelog section as
+   the notes.
+4. `make tap`: it points the Homebrew formula at the release and pushes it. It needs `gh`, logged in, and write access
+   to the tap.

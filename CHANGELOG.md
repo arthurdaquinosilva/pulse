@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A Homebrew formula: `brew install arthurdaquinosilva/tap/pulse`.
+- Release binaries for Intel Macs.
+
+### Fixed
+- `make dist` builds for macOS 13 and later, not only for the version of the Mac it runs on, and never with a local
+  `go.work`.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added
