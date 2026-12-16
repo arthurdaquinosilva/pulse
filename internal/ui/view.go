@@ -12,8 +12,9 @@ import (
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
-// chromeH is the number of rows the header, rule and footer take.
-const chromeH = chrome.Height
+// chromeH is the number of rows the header, rule and footer take. A
+// function, as the card style changes it.
+func chromeH() int { return chrome.Height }
 
 // The logo: "pulse" drawn two rows tall with half blocks.
 var pulseLogo = chrome.Logo{Rows: [2][]string{
@@ -310,10 +311,10 @@ func tableHead(toolbar bool) int {
 // tableGeometry returns the screen row of the first table row and how many
 // rows are visible.
 func (m Model) tableGeometry() (top, rows int) {
-	bodyH := m.h - chromeH
+	bodyH := m.h - chromeH()
 	if m.tab == tabProcesses {
 		head := tableHead(true)
-		return chrome.Top + 2 + head, max(0, widget.CardBody(bodyH)-head)
+		return chrome.Top + widget.CardTop + head, max(0, widget.CardBody(bodyH)-head)
 	}
 	if isResourceTab(m.tab) {
 		topH, tableH := m.resourceLayout(m.w-2, bodyH)
@@ -323,7 +324,7 @@ func (m Model) tableGeometry() (top, rows int) {
 			}
 		}
 		head := tableHead(false)
-		return chrome.Top + topH + layout.GapY + 2 + head, max(0, widget.CardBody(tableH)-head)
+		return chrome.Top + topH + layout.GapY + widget.CardTop + head, max(0, widget.CardBody(tableH)-head)
 	}
 	l := m.overviewLayout(m.w-2, bodyH)
 	cardTop := chrome.Top + l.topH + layout.GapY
@@ -334,7 +335,7 @@ func (m Model) tableGeometry() (top, rows int) {
 		cardTop += l.ioH + layout.GapY
 	}
 	head := tableHead(false)
-	return cardTop + 2 + head, max(0, widget.CardBody(l.tableH)-head)
+	return cardTop + widget.CardTop + head, max(0, widget.CardBody(l.tableH)-head)
 }
 
 func (m Model) tableRows() int {

@@ -10,8 +10,9 @@ const (
 	tabWords   = "overview processes system learn memory energy disk network"
 	sortWords  = "cpu memory power ipc disk threads time pid name user"
 	themeWords = "dark light colorblind mono"
+	cardWords  = "bordered filled"
 	cmdWords   = "record replay serve doctor config completion version help"
-	flagWords  = "-i --json --stream -n --record --tab --sort --tree --theme --config --no-mouse --no-state --rewind --debug --version --help"
+	flagWords  = "-i --json --stream -n --record --tab --sort --tree --theme --cards --config --no-mouse --no-state --rewind --debug --version --help"
 )
 
 func runCompletion(args []string, stdout, stderr io.Writer) error {
@@ -29,7 +30,7 @@ func runCompletion(args []string, stdout, stderr io.Writer) error {
 	default:
 		return usageError{fmt.Errorf("no completion for %q: choose bash, zsh or fish", args[0])}
 	}
-	r := strings.NewReplacer("@TABS@", tabWords, "@SORTS@", sortWords, "@THEMES@", themeWords,
+	r := strings.NewReplacer("@TABS@", tabWords, "@SORTS@", sortWords, "@THEMES@", themeWords, "@CARDS@", cardWords,
 		"@CMDS@", cmdWords, "@FLAGS@", flagWords)
 	_, err := io.WriteString(stdout, r.Replace(script))
 	return err
@@ -46,12 +47,13 @@ _pulse() {
         --tab|-tab) COMPREPLY=($(compgen -W "@TABS@" -- "$cur")); return ;;
         --sort|-sort) COMPREPLY=($(compgen -W "@SORTS@" -- "$cur")); return ;;
         --theme|-theme) COMPREPLY=($(compgen -W "@THEMES@" -- "$cur")); return ;;
+        --cards|-cards) COMPREPLY=($(compgen -W "@CARDS@" -- "$cur")); return ;;
         --record|-record|--config|-config|--debug|-debug) COMPREPLY=($(compgen -f -- "$cur")); return ;;
         -i|-d|-n|--speed|--listen|--top) return ;;
     esac
     case "$cmd" in
         record) COMPREPLY=($(compgen -W "-i -d -n -q --debug" -f -- "$cur")) ;;
-        replay) COMPREPLY=($(compgen -W "--speed --theme --config --no-mouse" -f -- "$cur")) ;;
+        replay) COMPREPLY=($(compgen -W "--speed --theme --cards --config --no-mouse" -f -- "$cur")) ;;
         serve) COMPREPLY=($(compgen -W "--listen -i --top --debug" -- "$cur")) ;;
         config) COMPREPLY=($(compgen -W "--init --config" -- "$cur")) ;;
         completion) COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")) ;;
@@ -92,6 +94,7 @@ _pulse() {
         '--sort[sort processes by]:column:(@SORTS@)'
         '--tree[start in tree view]'
         '--theme[colour theme]:theme:(@THEMES@)'
+        '--cards[card style]:style:(@CARDS@)'
         '--config[settings file]:file:_files'
         '--no-mouse[disable mouse support]'
         '--no-state[neither restore nor save the session]'
@@ -105,7 +108,7 @@ _pulse() {
     fi
     case $words[2] in
         record) _arguments '-i[sampling interval]:interval:' '-d[duration]:duration:' '-n[snapshots]:count:' '-q[quiet]' '--debug[diagnostic log]:file:_files' '*:file:_files' ;;
-        replay) _arguments '--speed[playback speed]:speed:' '--theme[colour theme]:theme:(@THEMES@)' '--no-mouse[disable mouse]' '*:recording:_files' ;;
+        replay) _arguments '--speed[playback speed]:speed:' '--theme[colour theme]:theme:(@THEMES@)' '--cards[card style]:style:(@CARDS@)' '--no-mouse[disable mouse]' '*:recording:_files' ;;
         serve) _arguments '--listen[address]:address:' '-i[sampling interval]:interval:' '--top[busiest processes to export]:count:' '--debug[diagnostic log]:file:_files' ;;
         config) _arguments '--init[create the settings file]' '--config[settings file]:file:_files' ;;
         completion) _values 'shell' bash zsh fish ;;
@@ -135,6 +138,7 @@ complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l tab -x -a '@TABS
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l sort -x -a '@SORTS@' -d 'sort processes by'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l tree -d 'start in tree view'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l theme -x -a '@THEMES@' -d 'colour theme'
+complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l cards -x -a '@CARDS@' -d 'card style'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l config -r -F -d 'settings file'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l no-mouse -d 'disable mouse support'
 complete -c pulse -n "not __fish_seen_subcommand_from $cmds" -l no-state -d 'do not remember the session'

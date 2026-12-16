@@ -23,13 +23,15 @@ func configPathHint() string { return config.Path() }
 
 // uiFlags are the flags shared by the live UI and replay.
 type uiFlags struct {
-	theme, configPath string
-	noMouse, noState  bool
-	rewind            time.Duration
+	theme, cards     string
+	configPath       string
+	noMouse, noState bool
+	rewind           time.Duration
 }
 
 func (f *uiFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.theme, "theme", "", "colour `theme`: dark, light, colorblind or mono (default dark; mono under NO_COLOR)")
+	fs.StringVar(&f.cards, "cards", "", "card `style`: bordered, or filled (a background instead of a border)")
 	fs.StringVar(&f.configPath, "config", config.Path(), "settings `file`")
 	fs.BoolVar(&f.noMouse, "no-mouse", false, "disable mouse support")
 	fs.BoolVar(&f.noState, "no-state", false, "neither restore nor save the last session")
@@ -127,6 +129,16 @@ func loadSettings(f uiFlags, set map[string]bool, flagInterval time.Duration, fl
 	}
 	s.interval = clampInterval(s.interval)
 
+	cards := cfg.Cards
+	if f.cards != "" {
+		cards = f.cards
+	}
+	if err := style.SetCards(cards); err != nil {
+		if f.cards != "" {
+			return settings{}, usageError{err}
+		}
+		return settings{}, fmt.Errorf("%s: %w", f.configPath, err)
+	}
 	theme := cfg.Theme
 	if f.theme != "" {
 		theme = f.theme
@@ -195,7 +207,7 @@ func runUI(args []string, stdout, stderr io.Writer) error {
 	}
 	if log != nil {
 		log.Info("settings", "config", f.configPath, "interval", s.interval, "tab", s.prefs.Tab, "sort", s.prefs.Sort,
-			"tree", s.prefs.Tree, "remember", s.remember, "theme", f.theme, "no_color", os.Getenv("NO_COLOR") != "",
+			"tree", s.prefs.Tree, "remember", s.remember, "theme", f.theme, "cards", style.Cards(), "no_color", os.Getenv("NO_COLOR") != "",
 			"term", os.Getenv("TERM"))
 	}
 

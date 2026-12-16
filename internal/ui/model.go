@@ -444,7 +444,7 @@ func (m *Model) rebuildTable() {
 }
 
 func (m *Model) resizeLearn() {
-	w, h := widget.CardInner(m.w-2), widget.CardBody(m.h-chromeH)
+	w, h := widget.CardInner(m.w-2), widget.CardBody(m.h-chromeH())
 	if w < 10 || h < 1 {
 		return
 	}
@@ -632,7 +632,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	if m.detailPID != 0 {
 		cur, n := &m.pageCur[m.detailPage], m.pageRows()
-		page := max(1, m.h-chromeH-12)
+		page := max(1, m.h-chromeH()-12)
 		switch key {
 		case "enter", "backspace":
 			m.detailPID = 0

@@ -91,6 +91,7 @@ The Linux binaries are a single static file with no dependencies. Copy one to an
 pulse                          # interactive UI, 1 s refresh
 pulse -i 500ms --tab memory    # faster refresh (minimum 250ms), open on the Memory tab
 pulse --theme light            # also: colorblind, mono (the default under NO_COLOR)
+pulse --cards filled           # cards on a background instead of a border
 sudo pulse                     # other users' processes in full (macOS), RAPL power (Linux)
 
 pulse --json | jq .snapshot.memory                          # one snapshot

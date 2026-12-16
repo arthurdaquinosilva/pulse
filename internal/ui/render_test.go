@@ -14,6 +14,7 @@ import (
 	"github.com/arthurdaquinosilva/pulse/internal/metrics/metricstest"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
 	"github.com/arthurdaquinosilva/tuikit/layout"
+	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
 func newTestModel(t testing.TB, w, h int) Model {
@@ -81,6 +82,39 @@ func checkFrame(t *testing.T, name string, frame string, w, h int) {
 }
 
 func TestFramesFitTerminal(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testFramesFitTerminal(t)
+		})
+	}
+}
+
+// A click on a process row selects that row, whatever the card style.
+func TestRowClicks(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		frametest.WithCards(t, cards)
+		for _, keys := range [][]string{nil, {"2"}, {"5"}} {
+			m := press(newTestModel(t, 120, 40), keys...)
+			top, rows := m.tableGeometry()
+			if rows < 3 {
+				t.Fatalf("%s %v: %d rows", cards, keys, rows)
+			}
+			lines := strings.Split(ansi.Strip(m.View()), "\n")
+			next, _ := m.Update(tea.MouseMsg{X: 10, Y: top + 2, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+			got := next.(Model)
+			sel := got.table.selected()
+			if sel == nil || got.table.cursor != got.table.offset+2 {
+				t.Fatalf("%s %v: a click on row 3 selected %d", cards, keys, got.table.cursor)
+			}
+			if pid := fmt.Sprint(sel.PID); !strings.Contains(lines[top+2], " "+pid+" ") {
+				t.Errorf("%s %v: row 3 on screen is %q, but PID %s was selected", cards, keys, lines[top+2], pid)
+			}
+		}
+	}
+}
+
+func testFramesFitTerminal(t *testing.T) {
 	sizes := frametest.Sizes
 	sources := map[string]func() metrics.Source{
 		"mac":       func() metrics.Source { return metricstest.New() },
