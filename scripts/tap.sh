@@ -17,4 +17,4 @@ git add Formula/pulse.rb
 if git diff --cached --quiet; then echo "the tap already has $v"; exit 0; fi
 git commit --quiet -m "pulse ${v#v}"
 git push --quiet
-echo "pushed pulse ${v#v} to $tap: brew update && brew upgrade pulse"
+echo "pushed pulse ${v#v} to $tap: brew update && brew upgrade arthurdaquinosilva/tap/pulse (the full name: Homebrew also has an unrelated cask named pulse)"
