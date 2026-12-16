@@ -9,6 +9,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A Homebrew formula: `brew install arthurdaquinosilva/tap/pulse`.
 - Release binaries for Intel Macs.
 
+### Changed
+- The Overview keeps its Network and Disk cards in smaller terminals (from about 120×38): when their graphs don't
+  fit, each shrinks to one line with both directions' rates, a one-row graph of each, and the disk's fullness.
+  Before, both cards disappeared below about 160×45.
+
 ### Fixed
 - `make dist` builds for macOS 13 and later, not only for the version of the Mac it runs on, and never with a local
   `go.work`.

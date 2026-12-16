@@ -229,6 +229,10 @@ const (
 	memFullBody    = 12 // + gap, swap, compressor, paging, graph ≥1
 )
 
+// ioStrip is the Network and Disk cards' tightest form: one line each, a
+// rate and a one-row graph per direction, for when full graphs don't fit.
+const ioStrip = -1
+
 func (m Model) overviewLayout(w, bodyH int) ovLayout {
 	l := ovLayout{stacked: w < 110}
 	if l.insH = m.insightCardH(w, bodyH); l.insH > 0 {
@@ -247,7 +251,8 @@ func (m Model) overviewLayout(w, bodyH int) ovLayout {
 	// stacked layout (narrow terminals), where Memory gets its own row.
 	tiers := []struct{ graph, io, mem, minRows int }{
 		{6, 2, memCompactBody, 12}, {5, 2, memCompactBody, 9}, {5, 1, memCompactBody, 6},
-		{4, 1, memCompactBody, 5}, {3, 1, memCompactBody, 5}, {3, 0, memCompactBody, 5},
+		{4, 1, memCompactBody, 5}, {3, 1, memCompactBody, 5}, {3, ioStrip, memCompactBody, 5},
+		{2, ioStrip, memCompactBody, 4}, {3, 0, memCompactBody, 5},
 		{2, 0, memCompactBody, 4}, {2, 0, memMiniBody, 4}, {1, 0, memMiniBody, 3},
 		{1, 0, 0, 3}, {1, 0, 0, 0},
 	}
@@ -264,9 +269,13 @@ func (m Model) overviewLayout(w, bodyH int) ovLayout {
 			l.topH = max(l.cpuH, widget.CardChrome+memCompactBody)
 			l.cpuH, l.memH = l.topH, l.topH
 		}
-		l.ioH = 0
-		if t.io > 0 {
+		switch {
+		case t.io == ioStrip:
+			l.ioH = widget.CardChrome + 1
+		case t.io > 0:
 			l.ioH = widget.CardChrome + 3 + 2*t.io
+		default:
+			l.ioH = 0
 		}
 		l.tableH = bodyH - l.topH - layout.GapY
 		if l.ioH > 0 {

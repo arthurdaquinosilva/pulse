@@ -295,10 +295,17 @@ func (m Model) netPanel(w, h, g int) string {
 			style.S.Muted.Render("total ") + style.S.Subtle.Render(format.Bytes(total))
 	}
 
-	body := []string{ioRow("↓", colRx, "Download", n.RxBps, right(rxPeak, n.RxTotal), inner)}
-	body = append(body, widget.Graph(rx, inner, g, widget.Solid(colRx))...)
-	body = append(body, "", ioRow("↑", colTx, "Upload", n.TxBps, right(txPeak, n.TxTotal), inner))
-	body = append(body, widget.Graph(tx, inner, g, widget.Solid(colTx))...)
+	var body []string
+	if g == ioStrip {
+		body = []string{ioStripLine(
+			ioHalf{"↓", colRx, "Download", n.RxBps, m.rxHist, 16 << 10},
+			ioHalf{"↑", colTx, "Upload", n.TxBps, m.txHist, 16 << 10}, inner)}
+	} else {
+		body = []string{ioRow("↓", colRx, "Download", n.RxBps, right(rxPeak, n.RxTotal), inner)}
+		body = append(body, widget.Graph(rx, inner, g, widget.Solid(colRx))...)
+		body = append(body, "", ioRow("↑", colTx, "Upload", n.TxBps, right(txPeak, n.TxTotal), inner))
+		body = append(body, widget.Graph(tx, inner, g, widget.Solid(colTx))...)
+	}
 
 	info := ""
 	if len(n.Interfaces) > 0 {
@@ -325,10 +332,17 @@ func (m Model) diskPanel(w, h, g int) string {
 		return r
 	}
 
-	body := []string{ioRow("↓", colRead, "Read", d.ReadBps, right(d.ReadOps, d.ReadLatency), inner)}
-	body = append(body, widget.Graph(rd, inner, g, widget.Solid(colRead))...)
-	body = append(body, "", ioRow("↑", colWrite, "Write", d.WriteBps, right(d.WriteOps, d.WriteLatency), inner))
-	body = append(body, widget.Graph(wr, inner, g, widget.Solid(colWrite))...)
+	var body []string
+	if g == ioStrip {
+		body = []string{ioStripLine(
+			ioHalf{"↓", colRead, "Read", d.ReadBps, m.readHist, 1 << 20},
+			ioHalf{"↑", colWrite, "Write", d.WriteBps, m.wrHist, 1 << 20}, inner)}
+	} else {
+		body = []string{ioRow("↓", colRead, "Read", d.ReadBps, right(d.ReadOps, d.ReadLatency), inner)}
+		body = append(body, widget.Graph(rd, inner, g, widget.Solid(colRead))...)
+		body = append(body, "", ioRow("↑", colWrite, "Write", d.WriteBps, right(d.WriteOps, d.WriteLatency), inner))
+		body = append(body, widget.Graph(wr, inner, g, widget.Solid(colWrite))...)
+	}
 
 	info := ""
 	for _, v := range d.Volumes {
@@ -339,6 +353,33 @@ func (m Model) diskPanel(w, h, g int) string {
 		}
 	}
 	return widget.Card("Disk", info, body, w, h, false)
+}
+
+// ioHalf is one direction of an I/O strip.
+type ioHalf struct {
+	icon  string
+	color lipgloss.Color
+	name  string
+	rate  float64
+	hist  *widget.Ring
+	floor float64 // the rate a full graph row stands for, at least
+}
+
+// ioStripLine fits both directions on one line: icon, name, rate, then a
+// one-row graph of the recent past filling the rest of each half.
+func ioStripLine(a, b ioHalf, inner int) string {
+	gap := 3
+	half := func(x ioHalf, w int) string {
+		label := style.FG(x.color).Render(x.icon) + " " + style.S.Muted.Render(x.name+" ") + style.S.Text.Bold(true).Render(format.Rate(x.rate))
+		gw := w - layout.Width(label) - 2
+		if gw < 4 {
+			return layout.Fit(label, w)
+		}
+		vals, _ := widget.Normalize(x.hist.Last(gw), x.floor)
+		return label + "  " + widget.Graph(vals, gw, 1, widget.Solid(x.color))[0]
+	}
+	lw := (inner - gap) / 2
+	return half(a, lw) + strings.Repeat(" ", gap) + half(b, inner-gap-lw)
 }
 
 func peak(values []float64) float64 {
