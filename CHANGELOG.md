@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-15
+
 ### Added
 - A Homebrew formula: `brew install arthurdaquinosilva/tap/pulse`.
 - Release binaries for Intel Macs.
@@ -17,6 +19,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 - `make dist` builds for macOS 13 and later, not only for the version of the Mac it runs on, and never with a local
   `go.work`.
+
+### Security
+- Release binaries are built with Go 1.27.5, which fixes two standard-library vulnerabilities (in `encoding/json`
+  and HTTP/2) present in the v0.6.0 binaries.
 
 ## [0.6.0] - 2026-12-14
 
@@ -143,7 +149,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.3.2...v0.4.0
