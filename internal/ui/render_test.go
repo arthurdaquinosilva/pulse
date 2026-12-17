@@ -364,3 +364,16 @@ func TestRootUsage(t *testing.T) {
 		t.Errorf("narrow: %q", got)
 	}
 }
+
+// A sorted column's title gains " ▼": it must fit the column, or it would
+// be cut.
+func TestSortArrowFits(t *testing.T) {
+	for _, c := range allColumns {
+		if c.sort == noSort || c.id == colCommand || c.id == colMemPct || c.id == colDiskWrite {
+			continue
+		}
+		if need := len([]rune(c.title + " ▼")); need > c.w {
+			t.Errorf("%s: %d cells wide, its sorted title needs %d", c.title, c.w, need)
+		}
+	}
+}

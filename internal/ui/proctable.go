@@ -340,14 +340,14 @@ var allColumns = []column{
 	{colMemPct, "MEM%", 5, true, 8, sortMem},
 	{colRSS, "RESIDENT", 8, true, 5, noSort},
 	{colFaults, "FAULTS/s", 8, true, 6, noSort},
-	{colThreads, "THR", 4, true, 5, sortThreads},
-	{colIPC, "IPC", 4, true, 4, sortIPC},
-	{colDiskRead, "READ/s", 7, true, 6, sortDisk},
-	{colDiskWrite, "WRITE/s", 7, true, 6, sortDisk},
+	{colThreads, "THR", 5, true, 5, sortThreads},
+	{colIPC, "IPC", 5, true, 4, sortIPC},
+	{colDiskRead, "READ/s", 8, true, 6, sortDisk},
+	{colDiskWrite, "WRITE/s", 8, true, 6, sortDisk},
 	{colDiskBar, "", 10, false, 7, noSort},
 	{colDiskReadTotal, "READ", 7, true, 5, noSort},
 	{colDiskWriteTotal, "WRITTEN", 7, true, 5, noSort},
-	{colPower, "POWER", 6, true, 3, sortPower},
+	{colPower, "POWER", 7, true, 3, sortPower},
 	{colPowerBar, "", 10, false, 7, noSort},
 	{colTime, "TIME+", 9, true, 5, sortTime},
 	{colCommand, "COMMAND", 0, false, 0, sortName},
@@ -359,7 +359,8 @@ const minCommandWidth = 24
 
 // tableColumns returns the columns ids name, as tuikit table columns:
 // COMMAND takes the width left over, and the column the table is sorted by
-// carries an arrow.
+// carries an arrow after a space. Every sortable column is wide enough for
+// its title, the space and the arrow (TestSortArrowFits).
 func tableColumns(ids []colID, t *procTable) []widget.Column {
 	var out []widget.Column
 	for _, id := range ids {
@@ -374,9 +375,9 @@ func tableColumns(ids []colID, t *procTable) []widget.Column {
 			if c.sort == t.sort && c.sort != noSort && c.id != colMemPct && c.id != colDiskWrite {
 				wc.Active = true
 				if t.desc {
-					wc.Title += "▼"
+					wc.Title += " ▼"
 				} else {
-					wc.Title += "▲"
+					wc.Title += " ▲"
 				}
 			}
 			out = append(out, wc)

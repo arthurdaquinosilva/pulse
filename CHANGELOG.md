@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- A space separates a sorted column's title from its arrow: `CPU% ▼` instead of `CPU%▼`. THR, IPC, READ/s, WRITE/s
+  and POWER are one cell wider to make room.
+
 ## [0.7.1] - 2026-12-17
 
 ### Changed
