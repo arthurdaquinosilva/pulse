@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The Overview's Disk card shows how much of the root volume is used, not only the percentage:
+  "/  76%  173 GiB used of 228 GiB". In a narrow card it keeps the shorter "/  76% of 228 GiB".
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

@@ -354,3 +354,13 @@ func TestExplainOpensTopicAndReturns(t *testing.T) {
 		t.Fatalf("esc left Learn opened directly: %v", m.tab)
 	}
 }
+
+func TestRootUsage(t *testing.T) {
+	v := metrics.FSUsage{Mount: "/", Total: 228 << 30, Used: 173 << 30}
+	if got := ansi.Strip(rootUsage(v, 60)); got != "/  76%  173 GiB used of 228 GiB" {
+		t.Errorf("roomy: %q", got)
+	}
+	if got := ansi.Strip(rootUsage(v, 20)); got != "/  76% of 228 GiB" {
+		t.Errorf("narrow: %q", got)
+	}
+}

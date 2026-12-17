@@ -347,12 +347,24 @@ func (m Model) diskPanel(w, h, g int) string {
 	info := ""
 	for _, v := range d.Volumes {
 		if v.Mount == "/" && v.Total > 0 {
-			f := float64(v.Used) / float64(v.Total)
-			info = style.S.Muted.Render("/  ") + style.FG(style.Severity(f)).Render(format.Percent(f*100)) +
-				style.S.Muted.Render(" of "+format.Bytes(v.Total))
+			info = rootUsage(v, inner-len("Disk")-4)
 		}
 	}
 	return widget.Card("Disk", info, body, w, h, false)
+}
+
+// rootUsage is the Disk card's corner: how full the root volume is,
+// "/  76%  173 GiB used of 228 GiB", or without the amount used when that
+// is wider than room.
+func rootUsage(v metrics.FSUsage, room int) string {
+	f := float64(v.Used) / float64(v.Total)
+	head := style.S.Muted.Render("/  ") + style.FG(style.Severity(f)).Render(format.Percent(f*100))
+	full := head + style.S.Muted.Render("  ") + style.S.Subtle.Render(format.Bytes(v.Used)) +
+		style.S.Muted.Render(" used of "+format.Bytes(v.Total))
+	if layout.Width(full) <= room {
+		return full
+	}
+	return head + style.S.Muted.Render(" of "+format.Bytes(v.Total))
 }
 
 // ioHalf is one direction of an I/O strip.
