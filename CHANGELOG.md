@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-17
+
 ### Changed
 - A space separates a sorted column's title from its arrow: `CPU% ▼` instead of `CPU%▼`. THR, IPC, READ/s, WRITE/s
   and POWER are one cell wider to make room.
@@ -165,7 +167,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.0...v0.6.1
