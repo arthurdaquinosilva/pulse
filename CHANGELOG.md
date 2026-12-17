@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
 ### Changed
 - The Overview's Disk card shows how much of the root volume is used, not only the percentage:
   "/  76%  173 GiB used of 228 GiB". In a narrow card it keeps the shorter "/  76% of 228 GiB".
@@ -159,7 +161,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.4.0...v0.5.0
