@@ -71,6 +71,18 @@ snapshot; `_total` values are cumulative since boot (or since the process starte
 | `system.clusters.l2_bytes` | int | One L2 cache |
 | `system.clusters.cpus_per_l2` | int | Cores sharing one L2 |
 | `system.clusters.l3_bytes` | int | Last-level cache, 0 if none |
+| `system.clusters.l1_count` | int | L1 instruction caches, and as many data caches: one per physical core. For this and the next two, 0 if unknown |
+| `system.clusters.l2_count` | int | L2 caches. One shared by several core types is counted in the first |
+| `system.clusters.l3_count` | int | L3 caches. One shared by several core types is counted in the first |
+| `system.cpu_l1` | array of int | For each logical CPU, which L1 it uses: equal numbers mean the same cache, -1 none. Null if the platform does not say |
+| `system.cpu_l2` | array of int | The same for L2 |
+| `system.cpu_l3` | array of int | The same for L3 |
+| `system.registers` | object | Architectural registers of one hardware thread; zeros if the instruction set is unknown |
+| `system.registers.general` | int | General-purpose registers |
+| `system.registers.general_bits` | int | Width of each |
+| `system.registers.vector` | int | Vector (or floating-point) registers |
+| `system.registers.vector_bits` | int | Width of each |
+| `system.registers.vector_isa` | string | `NEON`, `SSE`, `AVX`, `AVX-512` or `FP` |
 | `system.cpu_cluster` | array of int | For each logical CPU, its index in `clusters` |
 | `system.boot_time` | time | |
 | `system.is_root` | bool | pulse ran as root |

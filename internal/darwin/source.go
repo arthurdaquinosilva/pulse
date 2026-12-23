@@ -319,9 +319,14 @@ func (s *Source) SystemInfo() (metrics.SystemInfo, error) {
 		info.Hostname = h
 	}
 
+	// The AVX sysctls exist on Intel Macs only; elsewhere they read as 0.
+	info.Registers = metrics.RegistersOf(info.Arch, sysctlU64("hw.optional.avx1_0") == 1, sysctlU64("hw.optional.avx512f") == 1)
+
 	levels := readPerfLevels()
-	types := clusterTypes(info.LogicalCPUs)
+	types, physical := deviceTreeClusters(info.LogicalCPUs)
 	info.Clusters, info.CPUCluster = BuildTopology(info.LogicalCPUs, levels, types)
+	l1, l2 := CacheIDs(info.Clusters, info.CPUCluster, levels, physical)
+	info.SetCaches(l1, l2, nil)
 	return info, nil
 }
 
@@ -331,24 +336,34 @@ func readPerfLevels() []PerfLevel {
 	for i := 0; i < n; i++ {
 		p := fmt.Sprintf("hw.perflevel%d.", i)
 		levels = append(levels, PerfLevel{
-			Name:        sysctlString(p + "name"),
-			LogicalCPUs: int(sysctlU64(p + "logicalcpu")),
-			L1I:         sysctlU64(p + "l1icachesize"),
-			L1D:         sysctlU64(p + "l1dcachesize"),
-			L2:          sysctlU64(p + "l2cachesize"),
-			CPUsPerL2:   int(sysctlU64(p + "cpusperl2")),
+			Name:         sysctlString(p + "name"),
+			LogicalCPUs:  int(sysctlU64(p + "logicalcpu")),
+			PhysicalCPUs: int(sysctlU64(p + "physicalcpu")),
+			L1I:          sysctlU64(p + "l1icachesize"),
+			L1D:          sysctlU64(p + "l1dcachesize"),
+			L2:           sysctlU64(p + "l2cachesize"),
+			CPUsPerL2:    int(sysctlU64(p + "cpusperl2")),
+			SharesL2:     sysctlU64(p + "sharesl2"),
 		})
 	}
 	return levels
 }
 
-func clusterTypes(ncpu int) []byte {
-	buf := make([]byte, ncpu)
-	n := int(C.pl_cpu_cluster_types((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf))))
+// deviceTreeClusters returns each logical CPU's cluster-type letter and the
+// number of the physical cluster it sits in (-1 if not published); nil when
+// the device tree does not list every CPU.
+func deviceTreeClusters(ncpu int) (types []byte, physical []int) {
+	types = make([]byte, ncpu)
+	ids := make([]C.int, ncpu)
+	n := int(C.pl_cpu_clusters((*C.char)(unsafe.Pointer(&types[0])), &ids[0], C.int(ncpu)))
 	if n != ncpu {
-		return nil
+		return nil, nil
 	}
-	return buf
+	physical = make([]int, ncpu)
+	for i, id := range ids {
+		physical[i] = int(id)
+	}
+	return types, physical
 }
 
 func sysctlString(name string) string {

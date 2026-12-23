@@ -67,8 +67,10 @@ func NewDemo() *Demo {
 			{Name: "Efficiency", Short: "E", CPUs: eff, L1I: 128 << 10, L1D: 64 << 10, L2: 4 << 20, CPUsPerL2: 4},
 		},
 		CPUCluster: cpuCluster,
+		Registers:  metrics.RegistersOf("arm64", false, false),
 		BootTime:   start.Add(-(3*24 + 7) * time.Hour),
 	}
+	d.info.SetCaches([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}, []int{0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2}, nil)
 	d.ticks = make([]metrics.CPUTicks, 14)
 	d.busy = make([]float64, 14)
 	d.clk = make([][]uint64, 14)

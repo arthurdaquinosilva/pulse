@@ -60,7 +60,8 @@ static void round_trip(int verbose) {
     CHECK(pl_cpu_ticks_read(one, 1, &n1) == 0 && n1 == 1, "short buffer: n = %d", n1);
 
     char types[512];
-    int nt = pl_cpu_cluster_types(types, (int)sizeof(types));
+    int cluster_ids[512];
+    int nt = pl_cpu_clusters(types, cluster_ids, (int)sizeof(types));
     CHECK(nt == -1 || nt == ncpu, "cluster types for %d CPUs, expected %d", nt, ncpu);
 
     pl_vm vm;

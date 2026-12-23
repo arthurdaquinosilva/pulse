@@ -35,9 +35,10 @@ typedef struct {
 int pl_cpu_ticks_read(pl_cpu_ticks *out, int max, int *n);
 
 // Writes the cluster-type letter ('E', 'P', 'M', ...) of logical CPU i into
-// out[i], as published by the device tree. Returns the number of CPUs found,
+// types[i] and the number of the physical cluster it sits in into ids[i] (-1
+// if unknown), as published by the device tree. Returns the number of CPUs found,
 // or -1 when the device tree is unavailable (e.g. Intel Macs).
-int pl_cpu_cluster_types(char *out, int max);
+int pl_cpu_clusters(char *types, int *ids, int max);
 
 // ------------------------------------------------------------- Memory ----
 

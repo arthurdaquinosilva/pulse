@@ -32,15 +32,25 @@ var (
 // and the process table below.
 func (m Model) resourceLayout(w, bodyH int) (topH, tableH int) {
 	topH, tableH = m.resourceLayoutBase(bodyH)
-	if m.tab == tabEnergy && tableH > 0 {
-		if mid := m.energyMidH(bodyH); mid > 0 {
-			tableH -= mid + layout.GapY
-		}
+	if mid := m.midH(bodyH); mid > 0 {
+		tableH -= mid + layout.GapY
 	}
 	return topH, tableH
 }
 
-// resourceLayoutBase is the split without the Energy tab's second row.
+// midH is the height of the row between a resource tab's top cards and its
+// table, 0 when the tab has none or there is no room.
+func (m Model) midH(bodyH int) int {
+	switch m.tab {
+	case tabMemory:
+		return m.cacheCardH(bodyH)
+	case tabEnergy:
+		return m.energyMidH(bodyH)
+	}
+	return 0
+}
+
+// resourceLayoutBase is the split without a second row of cards.
 func (m Model) resourceLayoutBase(bodyH int) (topH, tableH int) {
 	topH = max(widget.CardChrome+4, min(18, bodyH*45/100))
 	tableH = bodyH - topH - layout.GapY
@@ -121,6 +131,9 @@ func (m Model) viewMemory(w, h int) string {
 	top := sideBySide(w,
 		func(w int) string { return m.memBreakdownCard(w, topH) },
 		func(w int) string { return m.memPressureCard(w, topH) })
+	if mid := m.cacheCardH(h); mid > 0 {
+		top = layout.Stack(top, m.cacheCard(w, mid))
+	}
 	return m.resourceView(top, "Processes by memory", memoryColumns, w, h)
 }
 

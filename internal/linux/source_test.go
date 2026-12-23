@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -153,5 +154,41 @@ func TestNetworkVirtualDetection(t *testing.T) {
 	want := map[string][3]bool{"eth0": {true, false, false}, "docker0": {true, false, true}, "lo": {true, true, true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// A hybrid chip: two P threads on one core (SMT), two E cores sharing an L2,
+// and one L3 under everything, which must be counted once.
+func TestCacheCounts(t *testing.T) {
+	f := baseFiles()
+	f["sys/devices/cpu_core/cpus"] = "0-1\n"
+	f["sys/devices/cpu_atom/cpus"] = "2-3\n"
+	l1 := []string{"0-1", "0-1", "2", "3"}
+	l2 := []string{"0-1", "0-1", "2-3", "2-3"}
+	for cpu := 0; cpu < 4; cpu++ {
+		for i, c := range [][4]string{
+			{"1", "Data", "48K", l1[cpu]}, {"1", "Instruction", "32K", l1[cpu]},
+			{"2", "Unified", "2M", l2[cpu]}, {"3", "Unified", "24M", "0-3"},
+		} {
+			dir := fmt.Sprintf("sys/devices/system/cpu/cpu%d/cache/index%d/", cpu, i)
+			f[dir+"level"], f[dir+"type"], f[dir+"size"], f[dir+"shared_cpu_list"] = c[0], c[1], c[2], c[3]
+		}
+	}
+	info, err := NewAt(fixture(t, f)).SystemInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][3]int{{1, 1, 1}, {2, 1, 0}} {
+		c := info.Clusters[i]
+		if got := [3]int{c.L1Count, c.L2Count, c.L3Count}; got != want {
+			t.Errorf("%s: L1/L2/L3 counts %v, want %v", c.Name, got, want)
+		}
+	}
+}
+
+func TestCPUFlags(t *testing.T) {
+	f := cpuFlags("processor\t: 0\nvmx flags\t: ept\nflags\t\t: fpu sse2 avx avx2\n")
+	if !f["avx"] || f["avx512f"] || f["ept"] {
+		t.Fatalf("flags: %v", f)
 	}
 }

@@ -57,6 +57,8 @@ func (m *Model) explainTitle() string {
 			return "File descriptors: files, sockets and pipes"
 		}
 		return "Per-process CPU% and CPU time"
+	case m.perCPUVisible():
+		return "Registers and caches"
 	case m.tab == tabOverview:
 		for _, in := range m.insights {
 			if in.Topic != "" {

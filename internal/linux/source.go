@@ -348,7 +348,10 @@ func (s *Source) SystemInfo() (metrics.SystemInfo, error) {
 	if info.Chip == "" {
 		info.Chip = info.Arch + " CPU"
 	}
+	flags := cpuFlags(s.read("proc", "cpuinfo"))
+	info.Registers = metrics.RegistersOf(info.Arch, flags["avx"], flags["avx512f"])
 	info.Clusters, info.CPUCluster = s.topology(s.ncpu)
+	info.SetCaches(s.cacheIDs("1"), s.cacheIDs("2"), s.cacheIDs("3"))
 	return info, nil
 }
 
@@ -462,6 +465,36 @@ func (s *Source) topology(ncpu int) ([]metrics.Cluster, []int) {
 	}
 	sort.Ints(clusters[last].CPUs)
 	return clusters, cpuCluster
+}
+
+// cacheIDs numbers the caches of one level by which CPUs share them: CPUs on
+// the same cache publish the same shared_cpu_list for it. A CPU without one
+// gets -1; nil if none has any.
+func (s *Source) cacheIDs(level string) []int {
+	out := make([]int, s.ncpu)
+	ids := map[string]int{}
+	for cpu := range out {
+		out[cpu] = -1
+		for i := 0; i < 10; i++ {
+			idx := "index" + strconv.Itoa(i)
+			if s.readTrim(s.cpuDir(cpu, "cache", idx, "level")...) != level ||
+				s.readTrim(s.cpuDir(cpu, "cache", idx, "type")...) == "Instruction" {
+				continue // L1i is shared exactly as L1d is
+			}
+			shared := s.readTrim(s.cpuDir(cpu, "cache", idx, "shared_cpu_list")...)
+			if shared == "" {
+				continue
+			}
+			if _, ok := ids[shared]; !ok {
+				ids[shared] = len(ids)
+			}
+			out[cpu] = ids[shared]
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return out
 }
 
 // fillCaches reads the cache hierarchy seen by one CPU from sysfs.

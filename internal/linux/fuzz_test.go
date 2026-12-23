@@ -129,6 +129,7 @@ func FuzzSmallParsers(f *testing.F) {
 		_, _ = parseOSRelease(s)
 		_ = cpuModel(s)
 		_ = parseCacheSize(s)
+		_ = cpuFlags(s)
 		_ = parseLoadavg(s)
 		_, _ = parseProcIO(s)
 		if u := unescape(s); len(u) > len(s) {

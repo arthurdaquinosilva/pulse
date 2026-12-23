@@ -44,6 +44,7 @@ func TestScreenshots(t *testing.T) {
 		{"system.svg", "pulse — system", []string{"3"}},
 		{"learn.svg", "pulse — learn", []string{"4"}},
 		{"memory.svg", "pulse — memory", []string{"5"}},
+		{"percpu.svg", "pulse — memory per CPU", []string{"5", "v"}},
 		{"energy.svg", "pulse — energy", []string{"6"}},
 		{"disk.svg", "pulse — disk", []string{"7"}},
 		{"network.svg", "pulse — network", []string{"8"}},

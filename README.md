@@ -50,12 +50,16 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 <td width="50%"><img src="docs/learn.svg" alt="Learn view glossary"><br><sub><b>Learn</b>: what each metric means, why it behaves as it does, and which kernel interface it comes from.</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/memory.svg" alt="Memory tab"><br><sub><b>Memory</b>: what each category means, pressure history, swap, compression and paging, with processes ranked by memory.</sub></td>
+<td width="50%"><img src="docs/memory.svg" alt="Memory tab"><br><sub><b>Memory</b>: what each category means, pressure history, swap, compression and paging, the registers and caches on the chip, with processes ranked by memory.</sub></td>
 <td width="50%"><img src="docs/energy.svg" alt="Energy tab"><br><sub><b>Energy</b>: total power, the top consumers, each cluster's clock and time at each speed, temperatures, fans and thermal pressure, and processes ranked by watts (macOS).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/disk.svg" alt="Disk tab"><br><sub><b>Disk</b>: throughput, IOPS, latency and bytes per operation, volume usage, and processes ranked by disk I/O.</sub></td>
 <td width="50%"><img src="docs/network.svg" alt="Network tab"><br><sub><b>Network</b>: throughput, packet rates and average packet size, and every interface.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/percpu.svg" alt="Registers and caches of each CPU"><br><sub><b>Memory per CPU</b> (<code>v</code>): each CPU's registers and L1 caches, and which CPUs share its L2 and L3.</sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 
@@ -117,6 +121,7 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 | `5` `6` `7` `8` | Memory · Energy · Disk · Network |
 | `↑↓` `j k` `pgup pgdn` `g G` | move selection |
 | `enter` | live process details |
+| `v` | in Memory and System: the registers and caches of each CPU |
 | `e` | explain what is on screen (opens its Learn topic; `esc` returns) |
 | `[` `]` · `{` `}` | rewind: one sample back / forward · previous / next event (`esc`: live) |
 | `/` · `esc` | filter · clear / back |
@@ -180,6 +185,8 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 |---|---|
 | Per-core CPU ticks | `host_processor_info(PROCESSOR_CPU_LOAD_INFO)` |
 | Core clusters | `sysctl hw.perflevelN.*` + IORegistry `IODeviceTree:/cpus` → `cluster-type` |
+| Cache sizes, and which CPUs share them | `sysctl hw.perflevelN.*` (`l1icachesize`, `l1dcachesize`, `l2cachesize`, `cpusperl2`, `sharesl2`) + IORegistry `IODeviceTree:/cpus` → `logical-cluster-id` |
+| Registers | not measured: what the instruction set defines (`hw.machine`, `hw.optional.avx*`) |
 | Memory pages, faults, compressor | `host_statistics64(HOST_VM_INFO64)` |
 | Memory pressure | `sysctl kern.memorystatus_vm_pressure_level`, `kern.memorystatus_level` |
 | Swap | `sysctl vm.swapusage` |
@@ -208,6 +215,7 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Per-core CPU ticks, boot time | `/proc/stat` |
 | Core types | `/sys/devices/cpu_core\|cpu_atom/cpus`, `cpuN/cpu_capacity`, `cpufreq/cpuinfo_max_freq` |
 | Caches, SMT topology | `/sys/devices/system/cpu/cpuN/cache/index*/`, `topology/core_id` |
+| Registers | not measured: what the instruction set defines, with `/proc/cpuinfo` flags for AVX |
 | Memory categories, zswap | `/proc/meminfo` |
 | Faults, major faults, swap-in/out | `/proc/vmstat` |
 | Memory pressure | `/proc/pressure/memory` (PSI) |

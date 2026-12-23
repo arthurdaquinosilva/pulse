@@ -32,10 +32,10 @@ type Fake struct {
 	inspects int
 }
 
-// New returns a Fake with a 3-cluster, 12-core topology.
+// New returns a Fake with 12 cores of three types.
 func New() *Fake {
 	cpuCluster := []int{2, 2, 2, 2, 2, 2, 0, 0, 1, 1, 1, 1}
-	return &Fake{
+	f := &Fake{
 		Procs: 300,
 		Info: metrics.SystemInfo{
 			OS: "darwin", KernelName: "Darwin",
@@ -50,9 +50,13 @@ func New() *Fake {
 				{Name: "Efficiency", Short: "E", CPUs: []int{0, 1, 2, 3, 4, 5}, L1I: 160 << 10, L1D: 96 << 10, L2: 8 << 20, CPUsPerL2: 6},
 			},
 			CPUCluster: cpuCluster,
+			Registers:  metrics.RegistersOf("arm64", false, false),
 			BootTime:   time.Now().Add(-50 * time.Hour),
 		},
 	}
+	// The Super and Performance cores share one L2, as on an M6.
+	f.Info.SetCaches([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, []int{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1}, nil)
+	return f
 }
 
 // NewContainer returns a Linux Fake confined by a cgroup: 1.5 CPUs,
@@ -78,7 +82,10 @@ func NewLinux() *Fake {
 	f.Info.PageSize, f.Info.CacheLine = 4096, 64
 	f.Info.LogicalCPUs, f.Info.PhysicalCPUs = 8, 4
 	f.Info.Clusters = []metrics.Cluster{{Name: "CPU", Short: "C", CPUs: cpus, L1I: 32 << 10, L1D: 48 << 10, L2: 1280 << 10, CPUsPerL2: 2, L3: 12 << 20}}
+	f.Info.Registers = metrics.RegistersOf(f.Info.Arch, true, true)
 	f.Info.CPUCluster = make([]int, 8)
+	smt := []int{0, 1, 2, 3, 0, 1, 2, 3} // CPU n and n+4 are one core
+	f.Info.SetCaches(smt, smt, make([]int, 8))
 	return f
 }
 

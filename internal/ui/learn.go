@@ -64,6 +64,17 @@ var topics = []topic{
 		},
 	},
 	{
+		title:       "Registers and caches",
+		source:      "sysctl hw.perflevelN.{l1icachesize,l1dcachesize,l2cachesize,cpusperl2,sharesl2} · IODeviceTree:/cpus (logical-cluster-id) · registers from the instruction set",
+		linuxSource: "/sys/devices/system/cpu/cpuN/cache/index*/{size,shared_cpu_list} · registers from the instruction set and /proc/cpuinfo flags",
+		body: []string{
+			"Registers are the only storage an instruction can compute on directly. 64-bit ARM names 31 general-purpose registers of 64 bits and 32 NEON vector registers of 128 bits: 760 bytes. x86-64 names 16 general-purpose registers, plus 16 vector registers of 128 bits (SSE) or 256 (AVX), or 32 of 512 (AVX-512). Every hardware thread has its own set, so pulse multiplies one set by the number of logical CPUs.",
+			"These are the architectural registers, the ones a program can name. An out-of-order core has several times more physical registers and renames onto them, so that instructions reusing a name need not wait for each other. No operating system reports how many, so pulse does not show a number for them. Special-purpose registers (stack pointer, flags, matrix extensions) are left out too.",
+			"Each physical core has its own L1, split into instructions (L1i) and data (L1d); an L2 is private to a core or shared by a cluster (on some Apple chips by cores of two types), and an L3, where there is one, is shared more widely. The totals add up every cache on the machine, but one thread never sees that much: it can use its own core's L1 and the L2 its core is attached to. A working set that fits in those runs many times faster than one that spills to DRAM. Press v on the Memory or System tab to see what each CPU has and which CPUs it shares with.",
+			"pulse shows sizes, not how full each cache is, because the system does not report that. It would say little anyway: a cache keeps old data until something newer needs the space, so it is normally close to full even when the machine is quiet. Registers have no used or free state at all; each always holds some value.",
+		},
+	},
+	{
 		title:       "Clock speed: DVFS and performance states",
 		source:      "IOReport \"CPU Core Performance States\" · IORegistry pmgr voltage-states*-sram",
 		linuxSource: "/sys/devices/system/cpu/cpuN/cpufreq/stats/time_in_state · scaling_cur_freq",

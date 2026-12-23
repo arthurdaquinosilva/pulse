@@ -3,6 +3,8 @@ package darwin
 import (
 	"reflect"
 	"testing"
+
+	"github.com/arthurdaquinosilva/pulse/internal/metrics"
 )
 
 func names(t *testing.T, ncpu int, levels []PerfLevel, types string) ([]string, [][]int) {
@@ -80,5 +82,49 @@ func TestParseProcArgs(t *testing.T) {
 	}
 	if ParseProcArgs([]byte{0xff, 0xff, 0xff, 0x7f, 'x', 0}) != nil {
 		t.Fatal("absurd argc should yield nil")
+	}
+}
+
+func TestCacheIDs(t *testing.T) {
+	m6 := []PerfLevel{
+		{Name: "Super", LogicalCPUs: 2, PhysicalCPUs: 2, CPUsPerL2: 2, SharesL2: 1 << 1},
+		{Name: "Performance", LogicalCPUs: 4, PhysicalCPUs: 4, CPUsPerL2: 4, SharesL2: 1 << 0},
+		{Name: "Efficiency", LogicalCPUs: 6, PhysicalCPUs: 6, CPUsPerL2: 6},
+	}
+	m4pro := []PerfLevel{
+		{Name: "Performance", LogicalCPUs: 10, PhysicalCPUs: 10, CPUsPerL2: 5},
+		{Name: "Efficiency", LogicalCPUs: 4, PhysicalCPUs: 4, CPUsPerL2: 4},
+	}
+	intel := []PerfLevel{{Name: "Standard", LogicalCPUs: 8, PhysicalCPUs: 4, CPUsPerL2: 2}}
+	for _, c := range []struct {
+		name     string
+		levels   []PerfLevel
+		types    string
+		physical []int
+		l1, l2   []int // counts per cluster
+		perL2    int   // CPUs on the first cluster's L2
+	}{
+		{"m6 device tree", m6, "EEEEEEPPMMMM", []int{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1}, []int{2, 4, 6}, []int{1, 0, 1}, 6},
+		{"m6 sysctl only", m6, "EEEEEEPPMMMM", nil, []int{2, 4, 6}, []int{1, 0, 1}, 6},
+		{"m4 pro device tree", m4pro, "EEEEPPPPPPPPPP", []int{0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2}, []int{10, 4}, []int{2, 1}, 5},
+		{"m4 pro, implausible tree", m4pro, "EEEEPPPPPPPPPP", make([]int, 14), []int{10, 4}, []int{2, 1}, 5},
+		{"intel smt", intel, "", nil, []int{4}, []int{4}, 2},
+	} {
+		ncpu := 0
+		for _, l := range c.levels {
+			ncpu += l.LogicalCPUs
+		}
+		var info metrics.SystemInfo
+		info.Clusters, info.CPUCluster = BuildTopology(ncpu, c.levels, []byte(c.types))
+		l1, l2 := CacheIDs(info.Clusters, info.CPUCluster, c.levels, c.physical)
+		info.SetCaches(l1, l2, nil)
+		for i, cl := range info.Clusters {
+			if cl.L1Count != c.l1[i] || cl.L2Count != c.l2[i] {
+				t.Errorf("%s: %s has %d L1 and %d L2, want %d and %d", c.name, cl.Name, cl.L1Count, cl.L2Count, c.l1[i], c.l2[i])
+			}
+		}
+		if got := info.Clusters[0].CPUsPerL2; got != c.perL2 {
+			t.Errorf("%s: %d CPUs per L2, want %d", c.name, got, c.perL2)
+		}
 	}
 }

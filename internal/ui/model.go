@@ -113,6 +113,9 @@ type Model struct {
 	w, h int
 	tab  tab
 
+	perCPU    bool // the Memory tab shows each CPU's registers and caches
+	perCPUOff int  // first CPU shown there
+
 	showHelp   bool
 	detailPID  int
 	confirm    *killRequest
@@ -502,7 +505,7 @@ func (m *Model) changeInterval(dir int) {
 }
 
 func (m Model) tableVisible() bool {
-	return tableGroup(m.tab) != noTable && !m.showHelp && m.detailPID == 0
+	return tableGroup(m.tab) != noTable && !m.perCPUVisible() && !m.showHelp && m.detailPID == 0
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -602,6 +605,13 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.explain()
 			return m, nil
 		}
+	case "v":
+		if !m.showHelp && m.detailPID == 0 && (m.tab == tabMemory || m.tab == tabSystem) {
+			m.perCPU = !m.perCPUVisible()
+			m.perCPUOff = 0
+			m.switchTab(tabMemory)
+			return m, nil
+		}
 	case "[", "]":
 		m.step(map[string]int64{"[": -1, "]": 1}[key])
 		return m, nil
@@ -616,7 +626,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.switchTab(m.learnBack)
 		case m.detailPID != 0:
 			m.detailPID = 0
-		case m.table.filter != "":
+		case m.perCPUVisible() && !m.rewound():
+			m.perCPU = false
+		case m.table.filter != "" && m.tableVisible():
 			m.filterIn.SetValue("")
 			m.table.filter = ""
 			m.rebuildTable()
@@ -667,6 +679,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.learn, cmd = m.learn.Update(msg)
 		}
 		return m, cmd
+	}
+
+	if m.perCPUVisible() {
+		m.scrollPerCPU(key)
+		return m, nil
 	}
 
 	if !m.tableVisible() {
@@ -831,6 +848,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			} else {
 				m.learn.ScrollDown(d)
 			}
+		} else if m.perCPUVisible() && !m.showHelp {
+			m.perCPUOff = max(0, min(m.perCPUMax(), m.perCPUOff+d))
 		} else if m.tableVisible() {
 			m.table.move(d)
 		}

@@ -41,7 +41,8 @@ func (s *Source) Clocks() (metrics.ClocksRaw, bool) {
 		for i := range n {
 			kinds[i] = byte(st.buf[i].kind)
 		}
-		st.cpuOf = AssignCores(kinds, clusterTypes(st.ncpu))
+		types, _ := deviceTreeClusters(st.ncpu)
+		st.cpuOf = AssignCores(kinds, types)
 		var raw [64]C.pl_freq_table
 		nt := int(C.pl_freq_tables(&raw[0], C.int(len(raw))))
 		tables := make([]FreqTable, 0, max(nt, 0))

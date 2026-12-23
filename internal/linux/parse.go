@@ -415,6 +415,20 @@ func parseCPUList(s string) []int {
 	return out
 }
 
+// cpuFlags returns the feature flags of the first CPU in /proc/cpuinfo (x86).
+func cpuFlags(cpuinfo string) map[string]bool {
+	out := map[string]bool{}
+	for _, line := range strings.Split(cpuinfo, "\n") {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "flags" {
+			for _, f := range strings.Fields(v) {
+				out[f] = true
+			}
+			break
+		}
+	}
+	return out
+}
+
 // parseCacheSize parses sysfs cache sizes such as "32K", "1024K", "8M".
 func parseCacheSize(s string) uint64 {
 	s = strings.TrimSpace(s)

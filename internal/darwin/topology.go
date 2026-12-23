@@ -14,8 +14,10 @@ import (
 type PerfLevel struct {
 	Name         string
 	LogicalCPUs  int
+	PhysicalCPUs int
 	L1I, L1D, L2 uint64
 	CPUsPerL2    int
+	SharesL2     uint64 // bitmap of the other levels that share this one's L2
 }
 
 // BuildTopology groups logical CPUs into clusters.
@@ -165,6 +167,55 @@ func BuildTopology(ncpu int, levels []PerfLevel, types []byte) ([]metrics.Cluste
 		cpuCluster[cpu] = remap[cpuCluster[cpu]]
 	}
 	return kept, cpuCluster
+}
+
+// CacheIDs works out which L1 and L2 each logical CPU uses (see
+// metrics.SystemInfo.SetCaches). A perf level is a class of core, not a cache
+// domain: on some chips two levels sit in one physical cluster and share its
+// L2, and on others one level spans two clusters.
+//
+// physical is the device tree's cluster number for each CPU, which settles
+// it. Without it (Intel Macs), or if it puts more cores of a level on one L2
+// than the kernel says share one, each level's CPUs are taken in blocks of
+// cpusperl2, and levels joined by sharesl2 use the same blocks.
+func CacheIDs(clusters []metrics.Cluster, cpuCluster []int, levels []PerfLevel, physical []int) (l1, l2 []int) {
+	ncpu := len(cpuCluster)
+	levelOf := map[string]int{} // BuildTopology may drop levels, so go by name
+	for li, l := range levels {
+		levelOf[l.Name] = li
+	}
+	l1, l2 = make([]int, ncpu), make([]int, ncpu)
+	useTree := len(physical) == ncpu
+	perTree := map[[2]int]int{}
+	nextL1 := 0
+	for ci, c := range clusters {
+		li, ok := levelOf[c.Name]
+		if !ok || levels[li].CPUsPerL2 == 0 || levels[li].PhysicalCPUs == 0 {
+			return nil, nil
+		}
+		l := levels[li]
+		smt := max(1, l.LogicalCPUs/l.PhysicalCPUs)
+		owner := li // the lowest level that shares this L2
+		for o := range levels {
+			if o < owner && l.SharesL2&(1<<o) != 0 {
+				owner = o
+			}
+		}
+		for k, cpu := range c.CPUs {
+			l1[cpu] = nextL1 + k/smt
+			l2[cpu] = owner*ncpu + k/l.CPUsPerL2
+			if useTree {
+				key := [2]int{ci, physical[cpu]}
+				perTree[key]++
+				useTree = physical[cpu] >= 0 && perTree[key] <= l.CPUsPerL2
+			}
+		}
+		nextL1 += (len(c.CPUs) + smt - 1) / smt
+	}
+	if useTree {
+		copy(l2, physical)
+	}
+	return l1, l2
 }
 
 // ParseProcArgs decodes the KERN_PROCARGS2 sysctl buffer:

@@ -5,6 +5,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The Memory tab has a Registers and caches card: the whole machine's registers, L1, L2 and L3, and how many of which
+  size each core type has. In a shorter terminal it shrinks to one line of totals.
+- `v` on the Memory or System tab shows each CPU separately: its load, its registers, its own L1 caches, and which
+  other CPUs share its L2 and L3.
+- A Learn topic, "Registers and caches".
+- JSON: `system.registers`; `system.cpu_l1`, `cpu_l2` and `cpu_l3`, which cache each CPU uses; and `l1_count`,
+  `l2_count` and `l3_count` in `system.clusters`.
+
+### Changed
+- The System tab's Memory hierarchy adds up every cache on the machine and says what each total is made of, instead of
+  showing only the largest one. It has a row for the L1 instruction caches, and the register size comes from the
+  instruction set instead of a fixed "~1 KiB".
+
+### Fixed
+- On chips where two core types share one L2 (M6), the System tab and `cpus_per_l2` count every CPU on it, not only
+  those of one type.
+
 ## [0.7.2] - 2026-12-17
 
 ### Changed

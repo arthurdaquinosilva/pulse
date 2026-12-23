@@ -249,59 +249,64 @@ type memLevel struct {
 	size      string
 	latencyNS float64
 	note      string
+	color     lipgloss.Color
 }
 
 func (m Model) hierarchyLines(inner int) []string {
-	var l1, l2, l3 uint64
-	for _, c := range m.info.Clusters {
-		l1 = max(l1, c.L1D)
-		l2 = max(l2, c.L2)
-		l3 = max(l3, c.L3)
-	}
-	sz := func(b uint64) string {
-		if b == 0 {
-			return "?"
-		}
-		return format.Bytes(b)
-	}
 	dram, dramNote := "DRAM", "DIMMs or soldered DDR"
 	if m.info.OS == "darwin" {
 		dram, dramNote = "DRAM (unified)", "on-package LPDDR"
 	}
-	levels := []memLevel{
-		{"Registers", "~1 KiB", 0.3, "inside the core; operands of every instruction"},
-		{"L1 data cache", sz(l1), 1, "per core"},
-		{"L2 cache", sz(l2), 5, "per core or shared by a cluster"},
-	}
-	if l3 > 0 {
-		levels = append(levels, memLevel{"L3 cache", sz(l3), 15, "last level, shared by all cores"})
-	}
-	levels = append(levels,
-		memLevel{dram, format.Bytes(m.info.MemTotal), 100, dramNote},
-		memLevel{"SSD (NVMe)", "", 50_000, "where swapped & paged-out memory goes"},
+	levels := append(m.onChipLevels(),
+		memLevel{dram, format.Bytes(m.info.MemTotal), 100, style.S.Muted.Render(dramNote), style.C.Yellow},
+		memLevel{"SSD (NVMe)", "", 50_000, style.S.Muted.Render("where swapped & paged-out memory goes"), style.C.Orange},
 	)
 
-	const nameW, sizeW, latW, humanW = 16, 10, 9, 13
-	barW := max(10, inner-nameW-sizeW-latW-humanW-4-34)
+	const nameW, sizeW, latW, minBar = 16, 10, 9, 10
+	noteW := 0
+	for _, lv := range levels {
+		noteW = max(noteW, layout.Width(lv.note))
+	}
+	// What each level is made of matters most: on a narrow terminal the
+	// human scale gives way first, then the bar.
+	humanW := 15
+	barW := inner - nameW - sizeW - latW - humanW - 4 - noteW
+	if barW < minBar {
+		barW, humanW = barW+humanW, 0
+	}
+	if barW < minBar {
+		barW = 0
+	}
+	row := func(name, size, lat, bar, human, note string) string {
+		s := name + size + lat
+		if barW > 0 {
+			s += "  " + bar
+		}
+		if humanW > 0 {
+			s += human
+		}
+		return s + "  " + note
+	}
+	mu := style.S.Muted
 	lo, hi := math.Log10(0.2), math.Log10(1e5) // 0.2 ns … 100 µs
-	header := style.S.Muted.Render(layout.Fit("LEVEL", nameW)+layout.FitLeft("SIZE", sizeW)+layout.FitLeft("LATENCY", latW)+"  "+
-		layout.Fit("", barW)+"  "+layout.FitLeft("IF 1 CYCLE=1s", humanW)) + "  " + style.S.Muted.Render("NOTE")
-	palette := []lipgloss.Color{style.C.Green, style.C.Teal, style.C.Blue, style.C.Yellow, style.C.Orange}
-	if l3 > 0 {
-		palette = []lipgloss.Color{style.C.Green, style.C.Teal, style.C.Blue, style.C.Purple, style.C.Yellow, style.C.Orange}
-	}
-	lines := []string{header, ""}
-	for i, lv := range levels {
+	lines := []string{row(mu.Render(layout.Fit("LEVEL", nameW)), mu.Render(layout.FitLeft("TOTAL", sizeW)),
+		mu.Render(layout.FitLeft("LATENCY", latW)), layout.Fit("", barW), mu.Render(layout.FitLeft("IF 1 CYCLE=1s", humanW)), mu.Render("MADE OF")), ""}
+	for _, lv := range levels {
 		ns := lv.latencyNS
-		frac := (math.Log10(ns) - lo) / (hi - lo)
-		c := palette[i]
-		lines = append(lines,
-			style.S.Text.Render(layout.Fit(lv.name, nameW))+style.S.Subtle.Render(layout.FitLeft(lv.size, sizeW))+
-				style.FG(c).Render(layout.FitLeft(latencyText(ns), latW))+"  "+widget.Bar(frac, barW, c)+"  "+
-				style.S.Subtle.Render(layout.FitLeft(humanScale(ns/0.3), humanW))+"  "+style.S.Muted.Render(lv.note))
+		bar := ""
+		if barW > 0 {
+			bar = widget.Bar((math.Log10(ns)-lo)/(hi-lo), barW, lv.color)
+		}
+		lines = append(lines, row(
+			style.S.Text.Render(layout.Fit(lv.name, nameW)),
+			style.S.Subtle.Render(layout.FitLeft(lv.size, sizeW)),
+			style.FG(lv.color).Render(layout.FitLeft(latencyText(ns), latW)),
+			bar, style.S.Subtle.Render(layout.FitLeft(humanScale(ns/0.3), humanW)), lv.note))
 	}
-	lines = append(lines, "", style.S.Faint.Render(
-		"Bar length is logarithmic: each step right is ×10 slower. A cache miss to DRAM costs ~100 cycles — why access patterns matter."))
+	if barW > 0 {
+		lines = append(lines, "", style.S.Faint.Render(
+			"Bar length is logarithmic: each step right is ×10 slower. A cache miss to DRAM costs ~100 cycles — why access patterns matter."))
+	}
 	return lines
 }
 

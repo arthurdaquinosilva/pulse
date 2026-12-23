@@ -46,7 +46,11 @@ func (m Model) View() string {
 		case tabLearn:
 			body = m.viewLearn(bw, bodyH)
 		case tabMemory:
-			body = m.viewMemory(bw, bodyH)
+			if m.perCPU {
+				body = m.viewPerCPU(bw, bodyH)
+			} else {
+				body = m.viewMemory(bw, bodyH)
+			}
 		case tabEnergy:
 			body = m.viewEnergy(bw, bodyH)
 		case tabDisk:
@@ -151,7 +155,15 @@ func (m Model) viewFooter() string {
 		hints = []string{chrome.Hint("esc", "back to "+tabNames[m.learnBack]), chrome.Hint("↑↓", "scroll"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.tab == tabLearn:
 		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("tab", "next view"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
-	case m.tab == tabSystem || m.tab == tabNetwork:
+	case m.perCPUVisible():
+		hints = []string{chrome.Hint("esc", "back to Memory")}
+		if m.perCPUMax() > 0 {
+			hints = append(hints, chrome.Hint("↑↓", "scroll"))
+		}
+		hints = append(hints, chrome.Hint("e", "explain"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit"))
+	case m.tab == tabSystem:
+		hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("v", "memory per CPU"), chrome.Hint("e", "explain"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
+	case m.tab == tabNetwork:
 		hints = []string{chrome.Hint("tab", "next view"), chrome.Hint("e", "explain"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.replay:
 		hints = []string{chrome.Hint("space", "pause"), chrome.Hint("+/-", "speed"), chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"),
@@ -318,10 +330,8 @@ func (m Model) tableGeometry() (top, rows int) {
 	}
 	if isResourceTab(m.tab) {
 		topH, tableH := m.resourceLayout(m.w-2, bodyH)
-		if m.tab == tabEnergy {
-			if mid := m.energyMidH(bodyH); mid > 0 {
-				topH += mid + layout.GapY
-			}
+		if mid := m.midH(bodyH); mid > 0 {
+			topH += mid + layout.GapY
 		}
 		head := tableHead(false)
 		return chrome.Top + topH + layout.GapY + widget.CardTop + head, max(0, widget.CardBody(tableH)-head)

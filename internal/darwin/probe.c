@@ -91,7 +91,7 @@ static int cf_to_int(CFTypeRef ref, int *out) {
     return 0;
 }
 
-int pl_cpu_cluster_types(char *out, int max) {
+int pl_cpu_clusters(char *types, int *ids, int max) {
     io_registry_entry_t cpus =
         IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/cpus");
     if (cpus == MACH_PORT_NULL) return -1;
@@ -102,7 +102,8 @@ int pl_cpu_cluster_types(char *out, int max) {
         return -1;
     }
 
-    memset(out, 0, (size_t)max);
+    memset(types, 0, (size_t)max);
+    for (int i = 0; i < max; i++) ids[i] = -1;
     int found = 0;
     io_object_t child;
     while ((child = IOIteratorNext(it)) != MACH_PORT_NULL) {
@@ -110,6 +111,10 @@ int pl_cpu_cluster_types(char *out, int max) {
             child, CFSTR("logical-cpu-id"), kCFAllocatorDefault, 0);
         CFTypeRef ct_ref = IORegistryEntryCreateCFProperty(
             child, CFSTR("cluster-type"), kCFAllocatorDefault, 0);
+        // cluster-id restarts on each die of a multi-die chip;
+        // logical-cluster-id does not.
+        CFTypeRef cl_ref = IORegistryEntryCreateCFProperty(
+            child, CFSTR("logical-cluster-id"), kCFAllocatorDefault, 0);
 
         int id = -1;
         cf_to_int(id_ref, &id);
@@ -119,11 +124,13 @@ int pl_cpu_cluster_types(char *out, int max) {
             type = (char)CFDataGetBytePtr((CFDataRef)ct_ref)[0];
         }
         if (id >= 0 && id < max) {
-            out[id] = type;
+            types[id] = type;
+            cf_to_int(cl_ref, &ids[id]);
             if (id + 1 > found) found = id + 1;
         }
         if (id_ref) CFRelease(id_ref);
         if (ct_ref) CFRelease(ct_ref);
+        if (cl_ref) CFRelease(cl_ref);
         IOObjectRelease(child);
     }
     IOObjectRelease(it);

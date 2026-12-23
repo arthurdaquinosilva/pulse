@@ -119,6 +119,13 @@ type Cluster struct {
 	L2        uint64 `json:"l2_bytes"`    // L2 cache
 	CPUsPerL2 int    `json:"cpus_per_l2"` // how many cores share one L2
 	L3        uint64 `json:"l3_bytes"`    // last-level cache (0 if none or not reported)
+
+	// How many of each cache these cores have, so count × size summed over
+	// the clusters is the whole machine's. A cache shared by several clusters
+	// is counted in the first. 0 means unknown.
+	L1Count int `json:"l1_count"` // of L1I and of L1D: one per physical core
+	L2Count int `json:"l2_count"`
+	L3Count int `json:"l3_count"`
 }
 
 // SystemInfo is static information gathered once at startup.
@@ -142,6 +149,13 @@ type SystemInfo struct {
 	PhysicalCPUs int       `json:"physical_cpus"`
 	Clusters     []Cluster `json:"clusters"`    // ordered fastest first
 	CPUCluster   []int     `json:"cpu_cluster"` // cluster index for each logical CPU
+	// Which cache of each level a logical CPU uses: equal numbers mean the
+	// same cache, -1 none. Null if the platform does not say. See SetCaches.
+	CPUL1 []int `json:"cpu_l1"`
+	CPUL2 []int `json:"cpu_l2"`
+	CPUL3 []int `json:"cpu_l3"`
+
+	Registers Registers `json:"registers"` // of one hardware thread
 
 	BootTime time.Time `json:"boot_time"`
 	IsRoot   bool      `json:"is_root"`

@@ -23,6 +23,7 @@ var helpGroups = []bindingGroup{
 		{"1 2 3 4", "Overview · Processes · System · Learn", ""},
 		{"5 6 7 8", "Memory · Energy · Disk · Network", ""},
 		{"tab ←/→", "next / previous view", ""},
+		{"v", "in Memory and System: registers and caches of each CPU", ""},
 		{"e", "explain what is on screen (opens Learn; esc returns)", ""},
 		{"[ ]", "rewind: one sample back / forward (esc: live)", ""},
 		{"{ }", "rewind: previous / next event on the timeline", ""},
