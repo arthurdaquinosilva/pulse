@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
 ### Added
 - The Memory tab has a Registers and caches card: the whole machine's registers, L1, L2 and L3, and how many of which
   size each core type has. In a shorter terminal it shrinks to one line of totals.
