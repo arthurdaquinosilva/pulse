@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
 ### Added
 - `v` on the Overview shows the top consumers of CPU, memory, disk and network side by side.
 - Traffic per process on macOS, without root: a Top consumers card on the Network tab, and `net_rx_bytes_ps` and
@@ -192,7 +194,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - First release: macOS (Mach, libproc, sysctl, IOKit) and Linux (`/proc`, `/sys`) sources; Overview, Processes,
   System and Learn views; per-process IPC and power on macOS; `--json`.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/pulse/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/arthurdaquinosilva/pulse/compare/v0.7.0...v0.7.1
