@@ -34,6 +34,7 @@ const (
 	keepByMem   = 50
 	keepByPower = 15
 	keepByDisk  = 15
+	keepByNet   = 10
 )
 
 // eventQuiet is how many samples an insight must have been absent before
@@ -157,6 +158,7 @@ func (h *history) trim(s *metrics.Snapshot, pin int) *metrics.Snapshot {
 	top(keepByMem, func(p *metrics.Process) float64 { return float64(p.Memory) })
 	top(keepByPower, func(p *metrics.Process) float64 { return p.PowerW })
 	top(keepByDisk, func(p *metrics.Process) float64 { return p.DiskReadBps + p.DiskWriteBps })
+	top(keepByNet, func(p *metrics.Process) float64 { return p.NetRxBps + p.NetTxBps })
 	procs := make([]metrics.Process, 0, len(keep)+1)
 	for i := range s.Processes {
 		if keep[i] || (pin != 0 && s.Processes[i].PID == pin) {

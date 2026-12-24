@@ -90,6 +90,7 @@ snapshot; `_total` values are cumulative since boot (or since the process starte
 | `system.capabilities.process_counters` | bool | `instructions`, `cycles` and `ipc` (macOS) |
 | `system.capabilities.process_energy` | bool | `power_watts` (macOS) |
 | `system.capabilities.process_syscalls` | bool | `syscalls` (macOS) |
+| `system.capabilities.process_network` | bool | `net_rx_bytes_ps` and `net_tx_bytes_ps` (macOS) |
 
 ## `snapshot`
 
@@ -299,6 +300,8 @@ differ between machines; `group` puts them in comparable buckets.
 | `snapshot.processes.running_threads` | int | |
 | `snapshot.processes.disk_read_bytes_ps` | number | |
 | `snapshot.processes.disk_write_bytes_ps` | number | |
+| `snapshot.processes.net_rx_bytes_ps` | number | Network traffic received, loopback excluded |
+| `snapshot.processes.net_tx_bytes_ps` | number | Network traffic sent, loopback excluded |
 | `snapshot.processes.disk_read_total_bytes` | int | Since the process started |
 | `snapshot.processes.disk_write_total_bytes` | int | Since the process started |
 | `snapshot.processes.ipc` | number | Instructions per cycle this interval; 0 when unknown |

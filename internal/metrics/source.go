@@ -77,6 +77,7 @@ type ProcRaw struct {
 	Faults, Pageins, CSW  uint64
 	Syscalls              uint64
 	DiskRead, DiskWritten uint64
+	NetRx, NetTx          uint64 // bytes, loopback excluded; since pulse started
 	Instructions, Cycles  uint64
 	EnergyNJ              uint64
 }
@@ -169,6 +170,7 @@ type Capabilities struct {
 	ProcCounters bool `json:"process_counters"` // per-process instructions & cycles (IPC)
 	ProcEnergy   bool `json:"process_energy"`   // per-process energy (power)
 	ProcSyscalls bool `json:"process_syscalls"` // per-process system call counts
+	ProcNetwork  bool `json:"process_network"`  // per-process network traffic
 }
 
 // ------------------------------------------------------ optional readers --

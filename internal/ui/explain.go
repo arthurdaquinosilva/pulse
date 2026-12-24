@@ -57,6 +57,8 @@ func (m *Model) explainTitle() string {
 			return "File descriptors: files, sockets and pipes"
 		}
 		return "Per-process CPU% and CPU time"
+	case m.consumersVisible():
+		return "Top consumers, and traffic per process"
 	case m.perCPUVisible():
 		return "Registers and caches"
 	case m.tab == tabOverview:

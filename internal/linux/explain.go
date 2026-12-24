@@ -26,6 +26,8 @@ func (s *Source) Explain(topic string) (why, fix string) {
 		return "/proc/pressure/memory could not be parsed", ""
 	case "restricted":
 		return "no disk I/O or executable path (protected like ptrace)", "run with sudo to see them in full"
+	case "process-network":
+		return "Linux attributes traffic to processes only through eBPF", ""
 	case "power":
 		return s.explainRAPL()
 	case "gpu":

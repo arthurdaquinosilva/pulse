@@ -17,6 +17,8 @@ func (s *Source) Explain(topic string) (why, fix string) {
 		return "neither the SMC (key PSTR) nor IOReport's Energy Model returned a reading", ""
 	case "power-domains": // asked only when no CPU domain was found
 		return "IOReport publishes no CPU or Neural Engine energy on this Mac", ""
+	case "process-network":
+		return "the NetworkStatistics framework did not answer", ""
 	case "gpu":
 		return "no IOAccelerator publishes PerformanceStatistics", ""
 	case "clocks":

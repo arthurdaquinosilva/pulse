@@ -16,9 +16,9 @@ import (
 
 // The resource tabs (Memory, Energy, Disk) follow Activity Monitor's idea:
 // one resource per tab, with cards that explain it on top and every process
-// ranked by it below. Network has no per-process table: neither macOS (only
-// through private APIs) nor Linux (only through eBPF) attributes traffic to
-// processes cheaply, so it shows interfaces instead.
+// ranked by it below. Network shows interfaces instead of the table, as Linux
+// does not attribute traffic to processes (only eBPF can), and where macOS
+// does, a card with the top consumers.
 
 func isResourceTab(t tab) bool { return t == tabMemory || t == tabEnergy || t == tabDisk }
 
@@ -222,7 +222,7 @@ func (m Model) viewEnergy(w, h int) string {
 	case m.info.Caps.ProcEnergy:
 		top = sideBySide(w,
 			func(w int) string { return m.powerCard(w, topH) },
-			func(w int) string { return m.powerShareCard(w, topH) })
+			func(w int) string { return m.consumerCard(powerConsumer, w, topH) })
 	case hw:
 		top = sideBySide(w,
 			func(w int) string { return m.powerCard(w, topH) },
@@ -344,47 +344,6 @@ func energyText(j float64) string {
 	return fmt.Sprintf("%.2f J", j)
 }
 
-func (m Model) powerShareCard(w, h int) string {
-	inner := widget.CardInner(w)
-	procs := make([]*metrics.Process, 0, len(m.snap.Processes))
-	total := 0.0
-	for i := range m.snap.Processes {
-		p := &m.snap.Processes[i]
-		if p.PowerW > 0 {
-			procs = append(procs, p)
-			total += p.PowerW
-		}
-	}
-	sort.Slice(procs, func(i, j int) bool { return procs[i].PowerW > procs[j].PowerW })
-
-	body := []string{style.S.Big.Render("Where the power goes"), ""}
-	if total <= 0 {
-		body = append(body, style.S.Muted.Render("No energy measured yet."))
-		return widget.Card("Top consumers", "", body, w, h, false)
-	}
-	n := min(len(procs), len(shareColors), max(1, widget.CardBody(h)-5))
-	segs := make([]widget.Segment, 0, n)
-	rest := total
-	for i := 0; i < n; i++ {
-		segs = append(segs, widget.Segment{Frac: procs[i].PowerW / total, Color: shareColors[i]})
-		rest -= procs[i].PowerW
-	}
-	body = append(body, widget.StackedBar(segs, inner), "")
-	for i := 0; i < n; i++ {
-		p := procs[i]
-		name, _ := commandParts(p)
-		body = append(body, style.Dot(shareColors[i])+" "+style.S.Text.Render(layout.Fit(name, max(10, inner-22)))+
-			style.S.Subtle.Render(layout.FitLeft(fmt.Sprintf("%.2f W", p.PowerW), 9))+
-			style.S.Muted.Render(layout.FitLeft(format.Percent(p.PowerW/total*100), 8)))
-	}
-	if rest > 0.005 {
-		body = append(body, style.Dot(style.C.Faint)+" "+style.S.Muted.Render(layout.Fit(fmt.Sprintf("%d others", len(procs)-n), max(10, inner-22)))+
-			style.S.Subtle.Render(layout.FitLeft(fmt.Sprintf("%.2f W", rest), 9))+
-			style.S.Muted.Render(layout.FitLeft(format.Percent(rest/total*100), 8)))
-	}
-	return widget.Card("Top consumers", "", body, w, h, false)
-}
-
 func (m Model) noEnergyCard(w, h int) string {
 	inner := widget.CardInner(w)
 	text := []string{
@@ -479,12 +438,46 @@ func (m Model) viewNetwork(w, h int) string {
 		topH, ifH = h, 0
 	}
 	top := sideBySide(w,
-		func(w int) string { return m.netThroughputCard(w, topH) },
-		func(w int) string { return m.netPacketsCard(w, topH) })
+		func(w int) string { return m.netLeft(w, topH) },
+		func(w int) string { return m.netRight(w, topH) })
 	if ifH == 0 {
 		return top
 	}
 	return layout.Stack(top, m.interfacesCard(w, ifH))
+}
+
+// The Network tab's top cards. Where traffic is known per process, its top
+// consumers sit below the packet counts, or below the graphs on a terminal
+// too narrow for two columns; the graphs and counts keep what they need.
+const (
+	netPacketsBody = 9 // without the closing remark
+	netGraphsBody  = 7
+	consumersBody  = 5
+)
+
+func (m Model) netLeft(w, h int) string {
+	if ch := h - layout.GapY - (widget.CardChrome + netGraphsBody); m.w-2 < 100 && m.info.Caps.ProcNetwork && ch >= widget.CardChrome+consumersBody {
+		ch = min(ch, widget.CardChrome+consumersBody+5)
+		return layout.Stack(m.netThroughputCard(w, h-layout.GapY-ch), m.netConsumersCard(w, ch))
+	}
+	return m.netThroughputCard(w, h)
+}
+
+func (m Model) netRight(w, h int) string {
+	if !m.info.Caps.ProcNetwork {
+		return m.netPacketsCard(w, h)
+	}
+	packetsH := widget.CardChrome + netPacketsBody
+	if ch := h - layout.GapY - packetsH; ch >= widget.CardChrome+consumersBody {
+		return layout.Stack(m.netPacketsCard(w, packetsH), m.netConsumersCard(w, ch))
+	}
+	return m.netConsumersCard(w, h)
+}
+
+func (m Model) netConsumersCard(w, h int) string {
+	c := netConsumer
+	c.title = "Top consumers"
+	return m.consumerCard(c, w, h)
 }
 
 func (m Model) netThroughputCard(w, h int) string {
@@ -555,6 +548,8 @@ func (m Model) interfacesCard(w, h int) string {
 	if len(n.Interfaces) == 0 {
 		body = append(body, style.S.Muted.Render("no active interfaces"))
 	}
-	body = append(body, "", style.S.Muted.Render("Per-process traffic isn't shown: macOS exposes it only through private APIs, Linux only through eBPF."))
+	if !m.info.Caps.ProcNetwork {
+		body = append(body, "", style.S.Muted.Render(m.noProcNetwork()))
+	}
 	return widget.Card("Interfaces", style.S.Muted.Render("busiest first"), body, w, h, false)
 }

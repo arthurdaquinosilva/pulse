@@ -38,7 +38,11 @@ func (m Model) View() string {
 	default:
 		switch m.tab {
 		case tabOverview:
-			body = m.viewOverview(bw, bodyH)
+			if m.consumers {
+				body = m.viewConsumers(bw, bodyH)
+			} else {
+				body = m.viewOverview(bw, bodyH)
+			}
 		case tabProcesses:
 			body = m.viewProcesses(bw, bodyH)
 		case tabSystem:
@@ -155,6 +159,8 @@ func (m Model) viewFooter() string {
 		hints = []string{chrome.Hint("esc", "back to "+tabNames[m.learnBack]), chrome.Hint("↑↓", "scroll"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.tab == tabLearn:
 		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("tab", "next view"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
+	case m.consumersVisible():
+		hints = []string{chrome.Hint("esc", "back to Overview"), chrome.Hint("e", "explain"), chrome.Hint("space", "pause"), chrome.Hint("?", "help"), chrome.Hint("q", "quit")}
 	case m.perCPUVisible():
 		hints = []string{chrome.Hint("esc", "back to Memory")}
 		if m.perCPUMax() > 0 {
@@ -170,7 +176,11 @@ func (m Model) viewFooter() string {
 			chrome.Hint("/", "filter"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
 	default:
 		hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"), chrome.Hint("/", "filter"),
-			chrome.Hint("t", "tree"), chrome.Hint("x", "kill"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+			chrome.Hint("t", "tree"), chrome.Hint("x", "kill")}
+		if m.tab == tabOverview {
+			hints = append(hints, chrome.Hint("v", "top consumers"))
+		}
+		hints = append(hints, chrome.Hint("?", "all keys"), chrome.Hint("q", "quit"))
 	}
 	right := ""
 	if m.status != "" && time.Now().Before(m.statusUntil) {

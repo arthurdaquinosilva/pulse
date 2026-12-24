@@ -15,6 +15,7 @@
 //   IODeviceTree:/cpus     CPU cluster topology                  (IOKit)
 //   IOReport "Energy Model" hardware energy counters               (IOReport)
 //   AppleSMC key PSTR      whole-system power                    (SMC)
+//   NetworkStatistics      traffic per process                   (private framework)
 //   IOAccelerator          GPU utilisation and memory            (IOKit)
 
 #ifndef PULSE_PROBE_H
@@ -297,5 +298,19 @@ typedef struct {
 } pl_file;
 
 int pl_files_read(int pid, pl_file *out, int max);
+
+// -------------------------------------------------- Traffic per process ----
+
+typedef struct {
+    int32_t pid;
+    uint64_t rx, tx; // bytes, cumulative while pulse runs; loopback excluded
+} pl_netproc;
+
+// Reads the traffic of every process that has used the network, up to `max`
+// entries. The first call subscribes to the kernel's per-connection
+// statistics, as nettop(1) does; no root needed. Connections that open and
+// close between two calls are counted too. Returns the number of processes,
+// or -1 when the statistics are unavailable.
+int pl_netprocs_read(pl_netproc *out, int max);
 
 #endif

@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `v` on the Overview shows the top consumers of CPU, memory, disk and network side by side.
+- Traffic per process on macOS, without root: a Top consumers card on the Network tab, and `net_rx_bytes_ps` and
+  `net_tx_bytes_ps` for each process in the JSON output. Linux offers this only through eBPF, so it is not shown there.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added

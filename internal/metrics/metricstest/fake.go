@@ -39,7 +39,7 @@ func New() *Fake {
 		Procs: 300,
 		Info: metrics.SystemInfo{
 			OS: "darwin", KernelName: "Darwin",
-			Caps:     metrics.Capabilities{ProcCounters: true, ProcEnergy: true, ProcSyscalls: true},
+			Caps:     metrics.Capabilities{ProcCounters: true, ProcEnergy: true, ProcSyscalls: true, ProcNetwork: true},
 			Hostname: "test-host.local", OSName: "macOS", OSVersion: "99.0", OSBuild: "T1",
 			KernelRelease: "99.0.0", Model: "Mac0,0", Chip: "Test Chip", Arch: "arm64",
 			MemTotal: 16 << 30, PageSize: 16384, CacheLine: 128,
@@ -147,6 +147,9 @@ func (f *Fake) Processes() ([]metrics.ProcRaw, error) {
 			Instructions: f.step * uint64(i+1) * 3_000_000, Cycles: f.step * uint64(i+1) * 2_000_000,
 			EnergyNJ: f.step * uint64(i) * 10_000_000,
 			DiskRead: f.step * uint64(i) << 12,
+		}
+		if f.Info.Caps.ProcNetwork && i%10 == 3 {
+			out[i].NetRx, out[i].NetTx = f.step*uint64(i)<<12, f.step*uint64(i)<<10
 		}
 	}
 	return out, nil

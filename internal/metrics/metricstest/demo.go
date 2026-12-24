@@ -57,7 +57,7 @@ func NewDemo() *Demo {
 	}
 	d.info = metrics.SystemInfo{
 		OS: "darwin", KernelName: "Darwin",
-		Caps:     metrics.Capabilities{ProcCounters: true, ProcEnergy: true, ProcSyscalls: true},
+		Caps:     metrics.Capabilities{ProcCounters: true, ProcEnergy: true, ProcSyscalls: true, ProcNetwork: true},
 		Hostname: "macbook-pro.local", OSName: "macOS", OSVersion: "15.3", OSBuild: "24D60",
 		KernelRelease: "24.3.0", Model: "Mac16,7", Chip: "Apple M4 Pro", Arch: "arm64",
 		MemTotal: 24 << 30, PageSize: 16384, CacheLine: 128,
@@ -174,6 +174,11 @@ func (d *Demo) Processes() ([]metrics.ProcRaw, error) {
 			p.raw.DiskRead += uint64(p.readBps * (0.6 + 0.4*wave(t, 9, p.phase)))
 			p.raw.DiskWritten += uint64(p.writeBps * (0.6 + 0.4*wave(t, 13, p.phase)))
 		}
+		if share, ok := demoTraffic[p.raw.PID]; ok {
+			rx, tx := d.netRates()
+			p.raw.NetRx += uint64(rx * share)
+			p.raw.NetTx += uint64(tx * share)
+		}
 		out[i] = p.raw
 	}
 	return out, nil
@@ -188,10 +193,20 @@ func (d *Demo) ProcessDetail(pid int) (string, []string) {
 	return "", nil
 }
 
+// demoTraffic splits the demo's traffic between processes, by PID.
+var demoTraffic = map[int]float64{1897: 0.46, 2210: 0.21, 377: 0.14, 4410: 0.08, 2290: 0.05, 1903: 0.03, 1820: 0.02}
+
+// netRates is the demo's traffic this second, in bytes received and sent.
+func (d *Demo) netRates() (rx, tx float64) {
+	t := d.t()
+	return 180e3 + 90e3*wave(t, 7, 0) + 22e6*burst(t, 45, 1.2), 45e3 + 20e3*wave(t, 5, 1) + 2.4e6*burst(t, 45, 1.6)
+}
+
 func (d *Demo) Network() ([]metrics.NetIfRaw, error) {
 	t := d.t()
-	d.net.RxBytes += uint64(180e3 + 90e3*wave(t, 7, 0) + 22e6*burst(t, 45, 1.2))
-	d.net.TxBytes += uint64(45e3 + 20e3*wave(t, 5, 1) + 2.4e6*burst(t, 45, 1.6))
+	rx, tx := d.netRates()
+	d.net.RxBytes += uint64(rx)
+	d.net.TxBytes += uint64(tx)
 	d.net.RxPackets += 400
 	d.net.TxPackets += 220
 	lo := metrics.NetIfRaw{Name: "lo0", Up: true, Loopback: true, RxBytes: uint64(t) * 1e6, TxBytes: uint64(t) * 1e6}

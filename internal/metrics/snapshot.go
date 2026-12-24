@@ -238,6 +238,8 @@ type Process struct {
 
 	DiskReadBps  float64 `json:"disk_read_bytes_ps"`
 	DiskWriteBps float64 `json:"disk_write_bytes_ps"`
+	NetRxBps     float64 `json:"net_rx_bytes_ps"`
+	NetTxBps     float64 `json:"net_tx_bytes_ps"`
 	DiskRead     uint64  `json:"disk_read_total_bytes"`
 	DiskWritten  uint64  `json:"disk_write_total_bytes"`
 

@@ -113,6 +113,7 @@ type Model struct {
 	w, h int
 	tab  tab
 
+	consumers bool // the Overview shows each resource's top consumers
 	perCPU    bool // the Memory tab shows each CPU's registers and caches
 	perCPUOff int  // first CPU shown there
 
@@ -505,7 +506,7 @@ func (m *Model) changeInterval(dir int) {
 }
 
 func (m Model) tableVisible() bool {
-	return tableGroup(m.tab) != noTable && !m.perCPUVisible() && !m.showHelp && m.detailPID == 0
+	return tableGroup(m.tab) != noTable && !m.perCPUVisible() && !m.consumersVisible() && !m.showHelp && m.detailPID == 0
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -606,6 +607,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "v":
+		if !m.showHelp && m.detailPID == 0 && m.tab == tabOverview {
+			m.consumers = !m.consumers
+			return m, nil
+		}
 		if !m.showHelp && m.detailPID == 0 && (m.tab == tabMemory || m.tab == tabSystem) {
 			m.perCPU = !m.perCPUVisible()
 			m.perCPUOff = 0
@@ -626,6 +631,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.switchTab(m.learnBack)
 		case m.detailPID != 0:
 			m.detailPID = 0
+		case m.consumersVisible() && !m.rewound():
+			m.consumers = false
 		case m.perCPUVisible() && !m.rewound():
 			m.perCPU = false
 		case m.table.filter != "" && m.tableVisible():

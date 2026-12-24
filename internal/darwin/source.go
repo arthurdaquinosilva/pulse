@@ -31,6 +31,7 @@ type Source struct {
 	cpuBuf  []C.pl_cpu_ticks
 	procBuf []C.pl_proc
 	netBuf  []C.pl_netif
+	npBuf   []C.pl_netproc
 	clocks  clockState
 }
 
@@ -40,6 +41,7 @@ func New() *Source {
 		cpuBuf:  make([]C.pl_cpu_ticks, 256),
 		procBuf: make([]C.pl_proc, 2048),
 		netBuf:  make([]C.pl_netif, 128),
+		npBuf:   make([]C.pl_netproc, 1024),
 	}
 }
 
@@ -120,6 +122,7 @@ func (s *Source) Processes() ([]metrics.ProcRaw, error) {
 		s.procBuf = make([]C.pl_proc, len(s.procBuf)*2)
 	}
 
+	traffic, _ := s.traffic()
 	out := make([]metrics.ProcRaw, n)
 	for i := 0; i < n; i++ {
 		p := &s.procBuf[i]
@@ -152,8 +155,31 @@ func (s *Source) Processes() ([]metrics.ProcRaw, error) {
 			Cycles:         uint64(p.cycles),
 			EnergyNJ:       uint64(p.energy_nj),
 		}
+		if t, ok := traffic[out[i].PID]; ok {
+			out[i].NetRx, out[i].NetTx = uint64(t.rx), uint64(t.tx)
+		}
 	}
 	return out, nil
+}
+
+// traffic reads the bytes each process has moved over the network, by PID;
+// false when macOS does not say.
+func (s *Source) traffic() (map[int]C.pl_netproc, bool) {
+	for {
+		n := int(C.pl_netprocs_read(&s.npBuf[0], C.int(len(s.npBuf))))
+		if n < 0 {
+			return nil, false
+		}
+		if n == len(s.npBuf) { // maybe cut short
+			s.npBuf = make([]C.pl_netproc, 2*n)
+			continue
+		}
+		out := make(map[int]C.pl_netproc, n)
+		for _, p := range s.npBuf[:n] {
+			out[int(p.pid)] = p
+		}
+		return out, true
+	}
 }
 
 // ProcessDetail implements metrics.Source.
@@ -309,6 +335,7 @@ func (s *Source) SystemInfo() (metrics.SystemInfo, error) {
 		PhysicalCPUs:  int(sysctlU64("hw.physicalcpu")),
 		IsRoot:        os.Geteuid() == 0,
 	}
+	_, info.Caps.ProcNetwork = s.traffic()
 	if info.LogicalCPUs == 0 {
 		return info, errors.New("could not determine CPU count")
 	}

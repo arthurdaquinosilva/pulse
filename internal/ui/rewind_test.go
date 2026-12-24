@@ -220,7 +220,7 @@ func TestTrimKeepsTheBusiest(t *testing.T) {
 	}
 	pin := 150
 	got := h.trim(s, pin)
-	if len(got.Processes) > keepByCPU+keepByMem+keepByPower+keepByDisk+1 {
+	if len(got.Processes) > keepByCPU+keepByMem+keepByPower+keepByDisk+keepByNet+1 {
 		t.Errorf("kept %d processes", len(got.Processes))
 	}
 	has := func(pid int) bool { return findIn(got, pid) != nil }

@@ -55,11 +55,11 @@ pulse is in the spirit of `htop` and `mactop`, but built for people who want to 
 </tr>
 <tr>
 <td width="50%"><img src="docs/disk.svg" alt="Disk tab"><br><sub><b>Disk</b>: throughput, IOPS, latency and bytes per operation, volume usage, and processes ranked by disk I/O.</sub></td>
-<td width="50%"><img src="docs/network.svg" alt="Network tab"><br><sub><b>Network</b>: throughput, packet rates and average packet size, and every interface.</sub></td>
+<td width="50%"><img src="docs/network.svg" alt="Network tab"><br><sub><b>Network</b>: throughput, packet rates and average packet size, the processes using the network (macOS), and every interface.</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/percpu.svg" alt="Registers and caches of each CPU"><br><sub><b>Memory per CPU</b> (<code>v</code>): each CPU's registers and L1 caches, and which CPUs share its L2 and L3.</sub></td>
-<td width="50%"></td>
+<td width="50%"><img src="docs/consumers.svg" alt="Top consumers of CPU, memory, disk and network"><br><sub><b>Top consumers</b> (<code>v</code> on the Overview): the processes that use the most CPU, memory, disk and network.</sub></td>
 </tr>
 </table>
 
@@ -121,6 +121,7 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 | `5` `6` `7` `8` | Memory · Energy · Disk · Network |
 | `↑↓` `j k` `pgup pgdn` `g G` | move selection |
 | `enter` | live process details |
+| `v` | in Overview: the top consumers of CPU, memory, disk and network |
 | `v` | in Memory and System: the registers and caches of each CPU |
 | `e` | explain what is on screen (opens its Learn topic; `esc` returns) |
 | `[` `]` · `{` `}` | rewind: one sample back / forward · previous / next event (`esc`: live) |
@@ -196,6 +197,7 @@ Sampling runs off the UI goroutine. The next tick is scheduled only after a samp
 | Footprint, disk I/O, instructions, cycles, energy | `proc_pid_rusage(RUSAGE_INFO_V6)` |
 | Command line | `sysctl kern.procargs2` |
 | Network | `sysctl NET_RT_IFLIST2` (64-bit `if_data64` counters) |
+| Traffic per process | NetworkStatistics `NStatManager`, per connection (private framework, as `nettop` uses) |
 | Disk I/O | IOKit `IOBlockStorageDriver` → `Statistics` |
 | Volumes | `getfsstat(2)` |
 | Whole-machine power | AppleSMC key `PSTR` |

@@ -325,6 +325,19 @@ var topics = []topic{
 		},
 	},
 	{
+		title:       "Top consumers, and traffic per process",
+		source:      "proc_pidinfo, proc_pid_rusage · NetworkStatistics (NStatManager)",
+		linuxSource: "/proc/[pid]/{stat,status,io}",
+		body: []string{
+			"Press v on the Overview to see which processes the CPU, memory, disk and network go to. Each percentage is a share of what all the processes pulse can see use, not of what the machine has: 80% of a tiny amount of traffic is still tiny. Without sudo, macOS hides the CPU, memory and disk use of other users' processes, so each card says how many are missing.",
+			"Traffic needs a different route, because the kernel counts bytes per connection and not per process. NetworkStatistics, the private framework behind nettop, reports each connection's counters and its process, and pulse adds them up. It leaves out loopback, traffic between programs on this Mac. When a system service connects on an app's behalf, the traffic counts for the app. The sum rarely equals the interface's rate: that includes packet headers and traffic that belongs to no process, and a VPN moves each byte twice, once for the app and once for the VPN.",
+		},
+		linuxBody: []string{
+			"Press v on the Overview to see which processes the CPU, memory and disk go to. Each percentage is a share of what all the processes pulse can see use, not of what the machine has. Without root, Linux hides the disk I/O of other users' processes.",
+			"Linux keeps no traffic counters per process: /proc/net/dev counts per interface, and /proc/[pid]/net/dev, despite its name, shows the interfaces of the process's network namespace. Tools that show traffic per process capture packets or load eBPF programs, both of which need root, so pulse leaves it out.",
+		},
+	},
+	{
 		title:  "Power per process",
 		os:     "darwin",
 		source: "proc_pid_rusage(RUSAGE_INFO_V6) → ri_energy_nj",

@@ -138,6 +138,7 @@ func testFramesFitTerminal(t *testing.T) {
 				"filternone":  press(m, "2", "/", "z", "z", "z", "enter"),
 				"confirm":     press(m, "x"),
 				"memory":      press(m, "5"),
+				"consumers":   press(m, "v"),
 				"percpu":      press(m, "5", "v"),
 				"percpuend":   press(m, "3", "v", "G"),
 				"energy":      press(m, "6"),

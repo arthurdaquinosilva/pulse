@@ -463,6 +463,8 @@ func (s *Sampler) processes(raw []ProcRaw, dt float64, memTotal uint64) ([]Proce
 			p.CPU = p.UserCPU + p.SysCPU
 			p.DiskReadBps = rate(r.DiskRead, prev.DiskRead, dt)
 			p.DiskWriteBps = rate(r.DiskWritten, prev.DiskWritten, dt)
+			p.NetRxBps = rate(r.NetRx, prev.NetRx, dt)
+			p.NetTxBps = rate(r.NetTx, prev.NetTx, dt)
 			p.FaultsPS = rate(r.Faults, prev.Faults, dt)
 			p.CSWPS = rate(r.CSW, prev.CSW, dt)
 			p.SyscallsPS = rate(r.Syscalls, prev.Syscalls, dt)

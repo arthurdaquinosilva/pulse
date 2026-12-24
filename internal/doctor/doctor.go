@@ -144,6 +144,12 @@ func checks(info metrics.SystemInfo, snap *metrics.Snapshot, explain func(string
 	} else {
 		add("Network", OK, fmt.Sprintf("%s: %s", plural(len(ifs), "interface"), strings.Join(ifs, ", ")), "")
 	}
+	if info.Caps.ProcNetwork {
+		add("Traffic per process", OK, "bytes in and out, loopback excluded", "")
+	} else {
+		why, fix := explain("process-network")
+		add("Traffic per process", Unavailable, or(why, "not reported by this system"), fix)
+	}
 	d := snap.Disk
 	switch {
 	case len(d.Volumes) == 0 && d.ReadTotal == 0 && d.WriteTotal == 0:

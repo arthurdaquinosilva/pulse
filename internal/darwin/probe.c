@@ -4,7 +4,10 @@
 
 #include "probe.h"
 
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1047,5 +1050,161 @@ int pl_files_read(int pid, pl_file *out, int max) {
         n++;
     }
     free(fds);
+    return n;
+}
+
+// -------------------------------------------------- Traffic per process ----
+//
+// NetworkStatistics is the private framework behind nettop(1). It keeps one
+// "source" per connection and calls blocks on a queue of ours: for each new
+// source, for its description (process, interface, counters), for its final
+// counters, and when it is gone. Counters belong to connections, so they are
+// added up per process here, or closing one would make a process's total drop.
+
+typedef struct { // one connection
+    int32_t pid; // 0 until its description arrives
+    int loopback;
+    uint64_t rx, tx;           // latest counters
+    uint64_t rx_done, tx_done; // the part already added to its process
+} net_flow;
+
+typedef struct {
+    pl_netproc p;
+    int flows; // open connections
+} net_total;
+
+static struct {
+    int state; // 0 not started, 1 running, -1 unavailable
+    void *mgr;
+    dispatch_queue_t q; // guards what follows
+    net_total *totals;
+    int n, cap;
+    void (*set_desc)(void *, void (^)(CFDictionaryRef));
+    void (*set_counts)(void *, void (^)(CFDictionaryRef));
+    void (*set_removed)(void *, void (^)(void));
+    void (*query_descs)(void *, void (^)(void));  // process and interface
+    void (*query_counts)(void *, void (^)(void)); // bytes so far
+} net;
+
+static net_total *net_total_of(int32_t pid) {
+    for (int i = 0; i < net.n; i++)
+        if (net.totals[i].p.pid == pid) return &net.totals[i];
+    if (net.n == net.cap) {
+        int cap = net.cap ? net.cap * 2 : 128;
+        net_total *t = realloc(net.totals, (size_t)cap * sizeof(*t));
+        if (!t) return NULL;
+        net.totals = t;
+        net.cap = cap;
+    }
+    net_total *t = &net.totals[net.n++];
+    memset(t, 0, sizeof(*t));
+    t->p.pid = pid;
+    return t;
+}
+
+static int net_num(CFDictionaryRef d, CFStringRef key, int64_t *out) {
+    CFTypeRef v = CFDictionaryGetValue(d, key);
+    if (!v) return 0;
+    if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
+        *out = CFBooleanGetValue((CFBooleanRef)v);
+        return 1;
+    }
+    return CFGetTypeID(v) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)v, kCFNumberSInt64Type, out);
+}
+
+static void net_update(net_flow *f, CFDictionaryRef d) {
+    if (!d) return;
+    int64_t v;
+    if (net_num(d, CFSTR("rxBytes"), &v) && (uint64_t)v > f->rx) f->rx = (uint64_t)v;
+    if (net_num(d, CFSTR("txBytes"), &v) && (uint64_t)v > f->tx) f->tx = (uint64_t)v;
+    if (net_num(d, CFSTR("ifLoopback"), &v)) f->loopback = v != 0;
+    // The effective PID is the app a system service connects on behalf of.
+    if (!f->pid && ((net_num(d, CFSTR("epid"), &v) && v > 0) || (net_num(d, CFSTR("processID"), &v) && v > 0))) {
+        f->pid = (int32_t)v;
+        net_total *t = net_total_of(f->pid);
+        if (t) t->flows++;
+    }
+    if (!f->pid || f->loopback) return;
+    net_total *t = net_total_of(f->pid);
+    if (!t) return;
+    t->p.rx += f->rx - f->rx_done;
+    t->p.tx += f->tx - f->tx_done;
+    f->rx_done = f->rx;
+    f->tx_done = f->tx;
+}
+
+static void net_start(void) {
+    net.state = -1;
+    void *h = dlopen("/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics", RTLD_LAZY);
+    if (!h) return;
+    void *(*create)(CFAllocatorRef, dispatch_queue_t, void (^)(void *, void *)) = dlsym(h, "NStatManagerCreate");
+    int (*add_tcp)(void *, int, int) = dlsym(h, "NStatManagerAddAllTCPWithFilter");
+    int (*add_udp)(void *, int, int) = dlsym(h, "NStatManagerAddAllUDPWithFilter");
+    net.set_desc = dlsym(h, "NStatSourceSetDescriptionBlock");
+    net.set_counts = dlsym(h, "NStatSourceSetCountsBlock");
+    net.set_removed = dlsym(h, "NStatSourceSetRemovedBlock");
+    net.query_descs = dlsym(h, "NStatManagerQueryAllSourcesDescriptions");
+    net.query_counts = dlsym(h, "NStatManagerQueryAllSources");
+    if (!create || !add_tcp || !add_udp || !net.set_desc || !net.set_counts || !net.set_removed ||
+        !net.query_descs || !net.query_counts) return;
+
+    net.q = dispatch_queue_create("pulse.netstat", DISPATCH_QUEUE_SERIAL);
+    net.mgr = create(kCFAllocatorDefault, net.q, ^(void *src, void *unused) {
+        (void)unused;
+        net_flow *f = src ? calloc(1, sizeof(*f)) : NULL;
+        if (!f) return;
+        net.set_desc(src, ^(CFDictionaryRef d) { net_update(f, d); });
+        net.set_counts(src, ^(CFDictionaryRef d) { net_update(f, d); });
+        net.set_removed(src, ^{
+            net_total *t = f->pid ? net_total_of(f->pid) : NULL;
+            if (t) t->flows--;
+            free(f);
+        });
+    });
+    if (!net.mgr) return;
+    add_tcp(net.mgr, 0, 0);
+    add_udp(net.mgr, 0, 0);
+    net.state = 1;
+}
+
+// net_wait runs a query and waits up to `patience` ns for its answers.
+static void net_wait(void (*query)(void *, void (^)(void)), int64_t patience) {
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_retain(done); // the block's reference: it may run after a timeout
+    query(net.mgr, ^{
+        dispatch_semaphore_signal(done);
+        dispatch_release(done);
+    });
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, patience));
+    dispatch_release(done);
+}
+
+int pl_netprocs_read(pl_netproc *out, int max) {
+    // The first answer is the baseline every later one is compared with, so
+    // it is worth waiting for.
+    int64_t patience = 250 * NSEC_PER_MSEC;
+    if (net.state == 0) {
+        net_start();
+        patience = 2 * NSEC_PER_SEC;
+    }
+    if (net.state < 0) return -1;
+
+    // Descriptions name the process but carry stale counters for connections
+    // still open, so both are needed. Normally a few milliseconds each; if
+    // not, the last known totals will do.
+    net_wait(net.query_descs, patience);
+    net_wait(net.query_counts, patience);
+
+    __block int n = 0;
+    dispatch_sync(net.q, ^{
+        int kept = 0;
+        for (int i = 0; i < net.n; i++) {
+            net_total t = net.totals[i];
+            if (n < max) out[n++] = t.p;
+            // Forget processes that are gone.
+            if (t.flows > 0 || kill(t.p.pid, 0) == 0 || errno != ESRCH) net.totals[kept++] = t;
+        }
+        net.n = kept;
+    });
     return n;
 }

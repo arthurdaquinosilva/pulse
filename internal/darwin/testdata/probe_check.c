@@ -104,6 +104,13 @@ static void round_trip(int verbose) {
     pl_netif oneif[1];
     CHECK(pl_net_read(oneif, 1) == 1, "short interface buffer");
 
+    static pl_netproc nps[4096];
+    int nnp = pl_netprocs_read(nps, 4096);
+    CHECK(nnp >= -1 && nnp <= 4096, "pl_netprocs_read returned %d", nnp);
+    for (int i = 0; i < nnp; i++) CHECK(nps[i].pid > 0, "traffic of PID %d", nps[i].pid);
+    pl_netproc onenp[1];
+    CHECK(pl_netprocs_read(onenp, 1) <= 1, "short traffic buffer");
+
     pl_disk d;
     CHECK(pl_disk_read(&d) == 0, "pl_disk_read failed");
 
@@ -178,6 +185,7 @@ static void round_trip(int verbose) {
         printf("clocks: %d cores, %d frequency tables; heat: %d sensors, %d fans, pressure %d\n", nc, ntab, ns, nf, tp);
         printf("probe: %d CPUs, %d cluster types, %d processes, %d interfaces, page %llu B\n",
                ncpu, nt, np, ni, (unsigned long long)vm.page_size);
+        printf("traffic: %d processes\n", nnp);
         if (pr == 0)
             printf("power: cpu %llu, gpu %llu, ane %llu, dram %llu nJ (cumulative)\n",
                    (unsigned long long)pw.cpu_nj, (unsigned long long)pw.gpu_nj,
