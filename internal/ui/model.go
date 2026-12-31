@@ -547,7 +547,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filterIn, cmd = m.filterIn.Update(msg)
 		if m.table.filter != m.filterIn.Value() {
 			m.table.filter = m.filterIn.Value()
-			m.table.cursor, m.table.selPID, m.table.offset = 0, 0, 0
+			m.table.toTop()
 			m.rebuildTable()
 		}
 		return m, cmd
@@ -708,9 +708,17 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "pgdown", "ctrl+d", "ctrl+f":
 		m.table.move(page)
 	case "home", "g":
-		m.table.moveTo(0)
+		m.table.toTop()
 	case "end", "G":
 		m.table.moveTo(len(m.table.rows) - 1)
+	case "f":
+		if m.table.follow {
+			m.table.toTop()
+			m.setStatus("staying at the top", false)
+		} else if p := m.table.selected(); p != nil {
+			m.table.moveTo(m.table.cursor)
+			m.setStatus("following "+p.Name, false)
+		}
 	case "enter":
 		if p := m.table.selected(); p != nil {
 			m.openDetail(p)
@@ -876,7 +884,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			if i := msg.Y - top; i >= 0 && i < rows {
 				idx := m.table.offset + i
 				if idx < len(m.table.rows) {
-					if idx == m.table.cursor && m.table.selected() != nil {
+					if m.table.follow && idx == m.table.cursor && m.table.selected() != nil {
 						m.openDetail(m.table.selected()) // second click opens
 						return m, m.inspectCmd()
 					}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,9 +175,15 @@ func (m Model) viewFooter() string {
 	case m.replay:
 		hints = []string{chrome.Hint("space", "pause"), chrome.Hint("+/-", "speed"), chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"),
 			chrome.Hint("/", "filter"), chrome.Hint("?", "all keys"), chrome.Hint("q", "quit")}
+		if m.table.follow {
+			hints = slices.Insert(hints, 0, chrome.Hint("f", "back to top"))
+		}
 	default:
 		hints = []string{chrome.Hint("↑↓", "select"), chrome.Hint("enter", "details"), chrome.Hint("/", "filter"),
 			chrome.Hint("t", "tree"), chrome.Hint("x", "kill")}
+		if m.table.follow {
+			hints = slices.Insert(hints, 0, chrome.Hint("f", "back to top"))
+		}
 		if m.tab == tabOverview {
 			hints = append(hints, chrome.Hint("v", "top consumers"))
 		}

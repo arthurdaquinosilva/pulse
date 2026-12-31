@@ -34,9 +34,10 @@ var helpGroups = []bindingGroup{
 		{"q ctrl+c", "quit", ""},
 	}},
 	{"Process table", []binding{
-		{"↑↓ j k", "move selection", ""},
+		{"↑↓ j k", "select a process and follow it", ""},
 		{"pgup pgdn", "page up / down", ""},
-		{"g G", "first / last row", ""},
+		{"g G", "stay at the top / last row", ""},
+		{"f", "follow selected / stay at the top", ""},
 		{"enter", "open process details", ""},
 		{"tab ←/→", "in details: Summary · Threads · Memory map · Open files", ""},
 		{"/", "filter by name, command, user, PID", ""},
@@ -58,7 +59,7 @@ var helpGroups = []bindingGroup{
 	}},
 	{"Mouse", []binding{
 		{"wheel", "scroll tables and Learn", ""},
-		{"click", "select row · click again to open", ""},
+		{"click", "select and follow · click again to open", ""},
 		{"click tab", "switch view", ""},
 	}},
 }

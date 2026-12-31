@@ -119,7 +119,8 @@ pulse remembers the view, sort, tree mode and interval between runs. To pin sett
 |---|---|
 | `1` `2` `3` `4` / `tab` | Overview · Processes · System · Learn |
 | `5` `6` `7` `8` | Memory · Energy · Disk · Network |
-| `↑↓` `j k` `pgup pgdn` `g G` | move selection |
+| `↑↓` `j k` `pgup pgdn` `G` / click | select a process and follow it as it moves |
+| `g` · `f` | go to the top and stay there · switch between following and staying at the top |
 | `enter` | live process details |
 | `v` | in Overview: the top consumers of CPU, memory, disk and network |
 | `v` | in Memory and System: the registers and caches of each CPU |

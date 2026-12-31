@@ -194,6 +194,49 @@ func TestSelectionFollowsPID(t *testing.T) {
 	}
 }
 
+// Until a process is selected the table stays on the first row, whichever
+// process that is; f, g and moving back up return to that.
+func TestTableStaysAtTop(t *testing.T) {
+	click := func(m Model, row int) Model {
+		top, _ := m.tableGeometry()
+		next, _ := m.Update(tea.MouseMsg{X: 10, Y: top + row, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		return next.(Model)
+	}
+	// reverse turns the order around, so the first process becomes the last.
+	atTop := func(name string, m Model) {
+		t.Helper()
+		pid := m.table.selPID
+		m = press(m, "r")
+		if m.table.cursor != 0 || m.table.offset != 0 || m.table.selPID == pid {
+			t.Errorf("%s: cursor %d offset %d PID %d, want the new first row", name, m.table.cursor, m.table.offset, m.table.selPID)
+		}
+	}
+	follows := func(name string, m Model) {
+		t.Helper()
+		pid := m.table.selPID
+		if m = press(m, "r"); m.table.selPID != pid || m.table.cursor == 0 {
+			t.Errorf("%s: PID %d at row %d, want to follow %d", name, m.table.selPID, m.table.cursor, pid)
+		}
+	}
+	m := press(newTestModel(t, 120, 40), "2")
+	atTop("start", m)
+	atTop("up on the first row", press(m, "up"))
+	atTop("f after selecting", press(m, "down", "down", "f"))
+	atTop("g", press(m, "G", "g"))
+	atTop("back up", press(m, "down", "up"))
+	atTop("f after a click", press(click(m, 2), "f"))
+	follows("down", press(m, "down"))
+	follows("f on the first row", press(m, "f"))
+	first := click(m, 0)
+	if first.detailPID != 0 {
+		t.Error("the first click on the first row opened it instead of selecting it")
+	}
+	follows("click on the first row", first)
+	if click(first, 0).detailPID == 0 {
+		t.Error("the second click did not open the process")
+	}
+}
+
 func TestScrollKeepsCursorVisible(t *testing.T) {
 	m := newTestModel(t, 120, 30)
 	m = press(m, "2")

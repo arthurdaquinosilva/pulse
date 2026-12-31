@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `f` in a process table switches between following the selected process and staying at the top, where the biggest
+  consumers are. `g`, or moving back up to the first row, also returns to the top and stays there.
+
+### Changed
+- Process tables start at the top and stay there. They used to follow whichever process was first when pulse started,
+  even if you had not selected it.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

@@ -96,6 +96,7 @@ type procTable struct {
 	rows     []tableRow
 	cursor   int
 	selPID   int
+	follow   bool // stay on selPID as it moves; otherwise stay on the first row
 	offset   int
 	sort     sortKey
 	desc     bool
@@ -129,8 +130,9 @@ func matches(p *metrics.Process, f string) bool {
 		strings.HasPrefix(strconv.Itoa(p.PID), f)
 }
 
-// rebuild recomputes visible rows from a fresh process list, keeping the
-// cursor on the same PID when it still exists (as htop does).
+// rebuild recomputes visible rows from a fresh process list. The cursor
+// stays on the first row, whichever process that now is, or, when following
+// one, on the same PID while it exists.
 func (t *procTable) rebuild(procs []metrics.Process) {
 	list := make([]*metrics.Process, 0, len(procs))
 	for i := range procs {
@@ -154,7 +156,9 @@ func (t *procTable) rebuild(procs []metrics.Process) {
 		}
 	}
 
-	if t.selPID != 0 {
+	if !t.follow {
+		t.cursor = 0
+	} else if t.selPID != 0 {
 		for i, r := range t.rows {
 			if r.p.PID == t.selPID {
 				t.cursor = i
@@ -244,13 +248,24 @@ func (t *procTable) clampCursor() {
 	}
 }
 
+// move moves the cursor and follows the process it lands on. Moving back to
+// the first row lets go, so the table stays at the top again.
 func (t *procTable) move(delta int) {
 	t.cursor += delta
 	t.clampCursor()
+	t.follow = t.cursor > 0
 }
 
+// moveTo selects row i and follows its process, even on the first row.
 func (t *procTable) moveTo(i int) {
 	t.cursor = i
+	t.clampCursor()
+	t.follow = len(t.rows) > 0
+}
+
+// toTop goes to the first row and stays there as processes change places.
+func (t *procTable) toTop() {
+	t.cursor, t.follow = 0, false
 	t.clampCursor()
 }
 
